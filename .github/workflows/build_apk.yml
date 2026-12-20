@@ -1,4 +1,4 @@
-name: DreamTv v2.0 APK Derle
+name: DreamTv v2.0 APK Derle ve TV OTA Yayinla
 
 on:
   push:
@@ -6,6 +6,9 @@ on:
     paths-ignore:
       - 'kaynaklar.json'
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -25,16 +28,44 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Imzali DreamTv v2.0 Release APK Derle
+      - name: Imzali DreamTv Release APK Derle
         run: gradle assembleRelease --no-daemon --stacktrace
 
-      - name: APK Dosyasini Hazirla
+      - name: Surum Bilgilerini Oku ve OTA Dosyalarini Hazirla
+        id: meta
         run: |
-          mkdir -p cikti
-          cp app/build/outputs/apk/release/*.apk cikti/DreamTv-v2.0-CinemaPro.apk
+          VC=$(grep -oP 'versionCode\s*=\s*\K\d+' app/build.gradle.kts)
+          VN=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts)
+          TAG="v${VN}-build-${VC}"
+          echo "vc=$VC" >> $GITHUB_OUTPUT
+          echo "vn=$VN" >> $GITHUB_OUTPUT
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
 
-      - name: DreamTv-v2.0-APK Yukle
+          mkdir -p cikti
+          cp app/build/outputs/apk/release/*.apk "cikti/DreamTv-v${VN}-build-${VC}.apk"
+
+          cat <<EOF > cikti/version.json
+          {
+            "versionCode": $VC,
+            "versionName": "$VN",
+            "tag": "$TAG"
+          }
+          EOF
+
+      - name: Actions Artifact Yukle
         uses: actions/upload-artifact@v4
         with:
           name: DreamTv-v2.0-CinemaPro-APK
-          path: cikti/DreamTv-v2.0-CinemaPro.apk
+          path: cikti/*
+
+      - name: GitHub Releases Uzerinden TV'ye Otomatik OTA Yayinla
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "DreamTv v${{ steps.meta.outputs.vn }} (build-${{ steps.meta.outputs.vc }})"
+          body: "TV üzerinden otomatik OTA güncellemesi: 3 katmanlı ücretsiz kaynak motoru + otomatik kaynaklar.json desteği."
+          files: |
+            cikti/DreamTv-v${{ steps.meta.outputs.vn }}-build-${{ steps.meta.outputs.vc }}.apk
+            cikti/version.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -62,7 +62,7 @@ class GitHubAutoUpdater {
             val reqBuilder = Request.Builder()
                 .url(apiUrl)
                 .header("Accept", "application/vnd.github+json")
-                .header("User-Agent", "SuprimeNova-TV-Updater/${BuildConfig.VERSION_NAME}")
+                .header("User-Agent", "DreamTv-TV-Updater/${BuildConfig.VERSION_NAME}")
 
             if (vault.githubUpdateToken.isNotBlank()) {
                 reqBuilder.header("Authorization", "Bearer ${vault.githubUpdateToken.trim()}")
@@ -152,11 +152,11 @@ class GitHubAutoUpdater {
                 mkdirs()
                 listFiles()?.forEach { it.delete() }
             }
-            val apkFile = File(outDir, "SuprimeNova-${release.remoteVersionCode}.apk")
+            val apkFile = File(outDir, "DreamTv-${release.remoteVersionCode}.apk")
 
             val reqBuilder = Request.Builder()
                 .url(release.downloadUrl)
-                .header("User-Agent", "SuprimeNova-TV-Updater/${BuildConfig.VERSION_NAME}")
+                .header("User-Agent", "DreamTv-TV-Updater/${BuildConfig.VERSION_NAME}")
 
             if (vault.githubUpdateToken.isNotBlank()) {
                 reqBuilder.header("Authorization", "Bearer ${vault.githubUpdateToken.trim()}")
@@ -208,7 +208,7 @@ class GitHubAutoUpdater {
                     Uri.parse("package:${context.packageName}")
                 ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(permIntent)
-                return "Lütfen açılan ekranda SuprimeNova için 'Bilinmeyen uygulamaları yükle' iznini açıp tekrar 'Şimdi Güncelle'ye basın."
+                return "Lütfen açılan ekranda DreamTv için 'Bilinmeyen uygulamaları yükle' iznini açıp tekrar 'Şimdi Güncelle'ye basın."
             }
 
             val apkUri = FileProvider.getUriForFile(
