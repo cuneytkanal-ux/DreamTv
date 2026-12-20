@@ -66,6 +66,24 @@ class TmdbPlatformCatalogEngine {
         fetchItems("https://api.themoviedb.org/3/search/multi?api_key=$key&language=tr-TR&query=$enc", "auto", "DreamTv", localVideoTitles)
     }
 
+
+    suspend fun fetchOriginalTitleAndImdb(rawId: String, mediaType: String, vault: NovaVaultConfig): Pair<String, String> = withContext(Dispatchers.IO) {
+        if (!rawId.startsWith("tmdb:")) return@withContext ("" to "")
+        val numId = rawId.removePrefix("tmdb:").trim()
+        val key = resolveApiKey(vault)
+        val endpoint = if (mediaType == "series") "tv" else "movie"
+        runCatching {
+            val req = Request.Builder()
+                .url("https://api.themoviedb.org/3/$endpoint/$numId?api_key=$key&append_to_response=external_ids")
+                .build()
+            val body = client.newCall(req).execute().body?.string() ?: return@withContext ("" to "")
+            val obj = json.parseToJsonElement(body).jsonObject
+            val origTitle = (if (mediaType == "series") obj["original_name"] else obj["original_title"])?.jsonPrimitive?.contentOrNull.orEmpty()
+            val imdb = obj["external_ids"]?.jsonObject?.get("imdb_id")?.jsonPrimitive?.contentOrNull.orEmpty()
+            origTitle to imdb
+        }.getOrDefault("" to "")
+    }
+
     suspend fun resolveImdbFromTmdbId(rawId: String, mediaType: String, vault: NovaVaultConfig): String = withContext(Dispatchers.IO) {
         if (!rawId.startsWith("tmdb:")) return@withContext ""
         val numId = rawId.removePrefix("tmdb:").trim()

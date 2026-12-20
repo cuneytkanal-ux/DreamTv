@@ -331,17 +331,18 @@ fun SuprimeNovaTvRoot(
         resolvingStreamMsg = null
         loadingStreams = true
         scope.launch {
-            val tmdbImdb = if (item.imdbId.isBlank() && item.id.startsWith("tmdb:")) {
-                tmdbPlatformEngine.resolveImdbFromTmdbId(item.id, item.type, vault)
-            } else ""
-            val seedItem = if (tmdbImdb.isNotBlank()) item.copy(imdbId = tmdbImdb) else item
-            val resolvedImdb = debridEngine.ensureImdbId(seedItem, vault).ifBlank { tmdbImdb }
+            val (origTitle, tmdbImdb) = if (item.id.startsWith("tmdb:")) {
+                tmdbPlatformEngine.fetchOriginalTitleAndImdb(item.id, item.type, vault)
+            } else ("" to "")
+            val preImdb = item.imdbId.ifBlank { tmdbImdb }
+            val seedItem = if (preImdb.isNotBlank()) item.copy(imdbId = preImdb) else item
+            val resolvedImdb = debridEngine.ensureImdbId(seedItem, vault).ifBlank { preImdb }
             val updatedItem = seedItem.copy(imdbId = resolvedImdb)
             selectedItem = updatedItem
 
             val cleanKey = updatedItem.title.take(6)
             val matchingLan = lanVideos.filter { it.title.contains(cleanKey, ignoreCase = true) }
-            val freeWebStreams = freeJsonEngine.searchFreeStreams(updatedItem, season, episode)
+            val freeWebStreams = freeJsonEngine.searchFreeStreams(updatedItem, origTitle, season, episode)
             val cloudStreams = if (resolvedImdb.isNotBlank()) {
                 debridEngine.fetchAllStreams(
                     vault = vault,
