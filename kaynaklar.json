@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "autoUpdated": true,
   "embedProviders": [
     {
@@ -9,13 +9,19 @@
       "referer": "https://vidlink.pro/"
     },
     {
-      "name": "VidSrc CC (Hızlı HLS)",
+      "name": "VidSrc ICU Multi-HD",
+      "movieUrl": "https://vidsrc.icu/embed/movie/{imdb}",
+      "seriesUrl": "https://vidsrc.icu/embed/tv/{imdb}/{s}/{e}",
+      "referer": "https://vidsrc.icu/"
+    },
+    {
+      "name": "VidSrc CC Hızlı HLS",
       "movieUrl": "https://vidsrc.cc/v2/embed/movie/{imdb}",
       "seriesUrl": "https://vidsrc.cc/v2/embed/tv/{imdb}/{s}/{e}",
       "referer": "https://vidsrc.cc/"
     },
     {
-      "name": "AutoEmbed Multi-Server",
+      "name": "AutoEmbed Global",
       "movieUrl": "https://player.autoembed.cc/embed/movie/{imdb}",
       "seriesUrl": "https://player.autoembed.cc/embed/tv/{imdb}/{s}/{e}",
       "referer": "https://player.autoembed.cc/"

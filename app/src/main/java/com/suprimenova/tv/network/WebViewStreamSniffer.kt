@@ -27,10 +27,10 @@ data class EmbedTarget(
     val refererOrigin: String
 )
 
-class WebViewStreamSniffer(private val appContext: Context) {
+class WebViewStreamSniffer(private val uiContext: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val desktopUa =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
 
     private val adDomains = listOf(
         "doubleclick", "googlesyndication", "popads", "adsterra",
@@ -43,19 +43,18 @@ class WebViewStreamSniffer(private val appContext: Context) {
         if (adDomains.any { low.contains(it) }) return false
         if (low.contains(".vtt") || low.contains(".srt") || low.contains(".jpg") ||
             low.contains(".png") || low.contains(".gif") || low.contains(".svg") ||
-            low.contains(".css") || low.contains(".woff")
+            low.contains(".css") || low.contains(".woff") || low.endsWith(".js") || low.endsWith(".ts")
         ) return false
 
         return low.contains(".m3u8") ||
             low.contains(".mp4") ||
             low.contains("/master.txt") ||
-            low.contains("/playlist.m3u8") ||
             low.contains("mpegurl") ||
-            (low.contains("/hls/") && !low.endsWith(".js") && !low.endsWith(".ts"))
+            low.contains("/hls/")
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    suspend fun sniffSingleEmbed(target: EmbedTarget, timeoutMs: Long = 7500L): StreamSource? =
+    suspend fun sniffSingleEmbed(target: EmbedTarget, timeoutMs: Long = 8500L): StreamSource? =
         withTimeoutOrNull(timeoutMs) {
             suspendCancellableCoroutine { cont ->
                 var webViewRef: WebView? = null
@@ -75,13 +74,12 @@ class WebViewStreamSniffer(private val appContext: Context) {
                     if (cont.isActive) cont.resume(result)
                 }
 
-                cont.invokeOnCancellation {
-                    cleanupAndFinish(null)
-                }
+                cont.invokeOnCancellation { cleanupAndFinish(null) }
 
                 mainHandler.post {
                     runCatching {
-                        val wv = WebView(appContext)
+                        val wv = WebView(uiContext)
+                        wv.layout(0, 0, 1280, 720)
                         webViewRef = wv
                         CookieManager.getInstance().setAcceptCookie(true)
                         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
@@ -105,7 +103,11 @@ class WebViewStreamSniffer(private val appContext: Context) {
 
                                 val low = reqUrl.lowercase()
                                 if (adDomains.any { low.contains(it) }) {
-                                    return WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
+                                    return WebResourceResponse(
+                                        "text/plain",
+                                        "UTF-8",
+                                        ByteArrayInputStream(ByteArray(0))
+                                    )
                                 }
 
                                 if (!completed && isPlayableMediaUrl(reqUrl)) {
@@ -114,9 +116,15 @@ class WebViewStreamSniffer(private val appContext: Context) {
                                         "Referer" to target.refererOrigin,
                                         "Origin" to target.refererOrigin.trimEnd('/')
                                     )
-                                    request?.requestHeaders?.forEach { (k, v) ->
-                                        if (!k.equals("Range", true) && v.isNotBlank()) {
-                                            capturedHeaders[k] = v
+                                    val hdrMap = request?.requestHeaders
+                                    if (hdrMap != null) {
+                                        for ((k, v) in hdrMap) {
+                                            if (!k.equals("Range", ignoreCase = true) &&
+                                                !k.equals("X-Requested-With", ignoreCase = true) &&
+                                                v.isNotBlank()
+                                            ) {
+                                                capturedHeaders[k] = v
+                                            }
                                         }
                                     }
                                     CookieManager.getInstance().getCookie(reqUrl)?.takeIf { it.isNotBlank() }?.let {
@@ -140,22 +148,16 @@ class WebViewStreamSniffer(private val appContext: Context) {
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 super.onPageFinished(view, url)
                                 view?.evaluateJavascript(
-                                    """
-                                    (function(){
-                                      try {
-                                        var btns = document.querySelectorAll('button, .play, .vjs-big-play-button, .jw-icon-display, [aria-label*="Play"]');
-                                        for(var i=0;i<btns.length;i++){ btns[i].click(); }
-                                        var vids = document.querySelectorAll('video');
-                                        for(var j=0;j<vids.length;j++){ vids[j].muted=true; vids[j].play(); }
-                                      } catch(e){}
-                                    })();
-                                    """.trimIndent(),
+                                    "(function(){try{var b=document.querySelectorAll('button,.play,.vjs-big-play-button,.jw-icon-display');for(var i=0;i<b.length;i++){b[i].click();}var v=document.querySelectorAll('video');for(var j=0;j<v.length;j++){v[j].muted=true;v[j].play();}}catch(e){}})();",
                                     null
                                 )
                             }
                         }
 
-                        wv.loadUrl(target.pageUrl, mapOf("Referer" to target.refererOrigin))
+                        wv.loadUrl(
+                            target.pageUrl,
+                            mapOf("Referer" to target.refererOrigin, "X-Requested-With" to "")
+                        )
                     }.onFailure {
                         cleanupAndFinish(null)
                     }
@@ -165,11 +167,11 @@ class WebViewStreamSniffer(private val appContext: Context) {
 
     suspend fun sniffParallel(
         targets: List<EmbedTarget>,
-        onFoundEach: (StreamSource) -> Unit
+        onFoundEach: suspend (StreamSource) -> Unit
     ): List<StreamSource> = coroutineScope {
-        targets.take(3).map { target ->
+        targets.take(4).map { target ->
             async(Dispatchers.IO) {
-                val hit = sniffSingleEmbed(target, timeoutMs = 8500L)
+                val hit = sniffSingleEmbed(target, timeoutMs = 9000L)
                 if (hit != null) {
                     withContext(Dispatchers.Main) { onFoundEach(hit) }
                 }

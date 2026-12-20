@@ -328,84 +328,92 @@ fun SuprimeNovaTvRoot(
         refreshEverything()
     }
 
+    var streamFetchJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
     fun loadItemStreams(item: CatalogItem, season: Int = 1, episode: Int = 1) {
-            streamFetchJob?.cancel()
-            itemStreams = emptyList()
-            resolvingStreamMsg = null
-            loadingStreams = true
-            streamFetchJob = scope.launch {
-                val tmdbNumericId = if (item.id.startsWith("tmdb:")) item.id.removePrefix("tmdb:").trim() else ""
-                val (origTitle, tmdbImdb) = if (tmdbNumericId.isNotBlank()) {
-                    kotlinx.coroutines.withTimeoutOrNull(2500L) {
-                        tmdbPlatformEngine.fetchOriginalTitleAndImdb(item.id, item.type, vault)
-                    } ?: ("" to "")
-                } else ("" to "")
+        streamFetchJob?.cancel()
+        selectedItem = item
+        itemStreams = emptyList()
+        resolvingStreamMsg = null
+        loadingStreams = true
+        streamFetchJob = scope.launch {
+            val tmdbNumericId = when {
+                item.id.startsWith("tmdb:") -> item.id.removePrefix("tmdb:").substringBefore(":").trim()
+                item.imdbId.startsWith("tmdb:") -> item.imdbId.removePrefix("tmdb:").substringBefore(":").trim()
+                else -> ""
+            }
 
-                val fastImdb = when {
-                    item.imdbId.startsWith("tt") -> item.imdbId
-                    tmdbImdb.startsWith("tt") -> tmdbImdb
-                    else -> kotlinx.coroutines.withTimeoutOrNull(2500L) {
-                        debridEngine.ensureImdbId(item, vault)
-                    }.orEmpty()
+            val (origTitle, tmdbImdb) = if (!item.imdbId.startsWith("tt") && tmdbNumericId.isNotBlank()) {
+                kotlinx.coroutines.withTimeoutOrNull(2200L) {
+                    tmdbPlatformEngine.fetchOriginalTitleAndImdb("tmdb:$tmdbNumericId", item.type, vault)
+                } ?: ("" to "")
+            } else ("" to "")
+
+            val fastImdb = when {
+                item.imdbId.startsWith("tt") -> item.imdbId
+                tmdbImdb.startsWith("tt") -> tmdbImdb
+                else -> kotlinx.coroutines.withTimeoutOrNull(2200L) {
+                    debridEngine.ensureImdbId(item, vault)
+                }.orEmpty()
+            }
+
+            val updatedItem = if (fastImdb.isNotBlank()) item.copy(imdbId = fastImdb) else item
+            selectedItem = updatedItem
+
+            val cleanKey = updatedItem.title.take(6)
+            val matchingLan = lanVideos.filter { it.title.contains(cleanKey, ignoreCase = true) }
+
+            val liveMap = java.util.concurrent.ConcurrentHashMap<String, StreamSource>()
+            matchingLan.forEach { liveMap[it.url] = it }
+            if (liveMap.isNotEmpty()) {
+                itemStreams = liveMap.values.sortedBy { it.priority }
+            }
+
+            fun mergeAndPublish(batch: List<StreamSource>) {
+                var changed = false
+                batch.forEach { s ->
+                    if (liveMap.putIfAbsent(s.url, s) == null) changed = true
                 }
-
-                val updatedItem = if (fastImdb.isNotBlank()) item.copy(imdbId = fastImdb) else item
-                selectedItem = updatedItem
-
-                val cleanKey = updatedItem.title.take(6)
-                val matchingLan = lanVideos.filter { it.title.contains(cleanKey, ignoreCase = true) }
-
-                val liveMap = java.util.concurrent.ConcurrentHashMap<String, StreamSource>()
-                matchingLan.forEach { liveMap[it.url] = it }
-                if (liveMap.isNotEmpty()) {
+                if (changed) {
                     itemStreams = liveMap.values.sortedBy { it.priority }
                 }
+            }
 
-                fun mergeAndPublish(batch: List<StreamSource>) {
-                    var changed = false
-                    batch.forEach { s ->
-                        if (liveMap.putIfAbsent(s.url, s) == null) changed = true
-                    }
-                    if (changed) {
-                        itemStreams = liveMap.values.sortedBy { it.priority }
-                    }
-                }
+            val hasDebridAccount = vault.torBoxApiKey.isNotBlank() || vault.realDebridToken.isNotBlank() ||
+                vault.addonUrls.isNotEmpty() || vault.nuvioPluginUrls.isNotEmpty()
 
-                val hasDebridAccount = vault.torBoxApiKey.isNotBlank() || vault.realDebridToken.isNotBlank() ||
-                    vault.addonUrls.isNotEmpty() || vault.nuvioPluginUrls.isNotEmpty()
-
-                kotlinx.coroutines.coroutineScope {
-                    val cloudJob = launch {
-                        if (fastImdb.startsWith("tt") && hasDebridAccount) {
-                            debridEngine.fetchAllStreamsProgressive(
-                                vault = vault,
-                                type = updatedItem.type,
-                                imdbId = fastImdb,
-                                itemTitle = updatedItem.title,
-                                season = season,
-                                episode = episode,
-                                onBatchReady = { batch -> mergeAndPublish(batch) }
-                            )
-                        }
-                    }
-                    val freeJob = launch {
-                        freeJsonEngine.searchFreeStreamsProgressive(
-                            context = context,
-                            item = updatedItem,
-                            tmdbNumericId = tmdbNumericId,
-                            originalTitle = origTitle,
+            kotlinx.coroutines.coroutineScope {
+                val cloudJob = launch {
+                    if (fastImdb.startsWith("tt") && hasDebridAccount) {
+                        debridEngine.fetchAllStreamsProgressive(
+                            vault = vault,
+                            type = updatedItem.type,
+                            imdbId = fastImdb,
+                            itemTitle = updatedItem.title,
                             season = season,
                             episode = episode,
-                            onPartialFound = { batch -> mergeAndPublish(batch) }
+                            onBatchReady = { batch -> mergeAndPublish(batch) }
                         )
                     }
-                    cloudJob.join()
-                    freeJob.join()
                 }
-                itemStreams = liveMap.values.sortedBy { it.priority }
-                loadingStreams = false
+                val freeJob = launch {
+                    freeJsonEngine.searchFreeStreamsProgressive(
+                        context = context,
+                        item = updatedItem,
+                        tmdbNumericId = tmdbNumericId,
+                        originalTitle = origTitle,
+                        season = season,
+                        episode = episode,
+                        onPartialFound = { batch -> mergeAndPublish(batch) }
+                    )
+                }
+                cloudJob.join()
+                freeJob.join()
             }
+            itemStreams = liveMap.values.sortedBy { it.priority }
+            loadingStreams = false
         }
+    }
 
     // ÜST BARSIZ, OTOMATİK GİZLENEN ALT PLAYER (HİBRİT TR DUBLAJ + SES DİLİ & ALTYAZI DİLİ SEÇİMLİ)
     if (activeSession != null) {

@@ -355,11 +355,13 @@ class DualDebridAddonEngine {
         val queryId = if (type == "series") "$cleanImdb:$season:$episode" else cleanImdb
 
         val liveCollected = java.util.Collections.synchronizedList(mutableListOf<StreamSource>())
-        fun emitNow() {
+        suspend fun emitNow() {
             val snap = synchronized(liveCollected) {
                 liveCollected.distinctBy { it.url }.sortedBy { it.priority }
             }
-            if (snap.isNotEmpty()) onBatchReady(snap)
+            if (snap.isNotEmpty()) {
+                withContext(Dispatchers.Main) { onBatchReady(snap) }
+            }
         }
 
         fun isHeavyRemux(text: String): Boolean {
@@ -388,9 +390,7 @@ class DualDebridAddonEngine {
             }
         }
 
-        val userAddons = (vault.addonUrls + vault.nuvioPluginUrls)
-            .filterNot { it in vault.disabledAddonUrls }
-            .distinct()
+        val userAddons = (vault.addonUrls + vault.nuvioPluginUrls).filterNot { it in vault.disabledAddonUrls }.distinct()
 
         val effectiveAddons = (fastBuiltInDebridAddons + userAddons)
             .distinct()
@@ -417,7 +417,7 @@ class DualDebridAddonEngine {
 
             val addonJobs = effectiveAddons.map { manifestUrl ->
                 async {
-                    withTimeoutOrNull(4200L) {
+                    withTimeoutOrNull(4500L) {
                         runCatching {
                             val cleanManifest = manifestUrl.replaceFirst(Regex("^(stremio|nuvio)://", RegexOption.IGNORE_CASE), "https://")
                             val base = if (cleanManifest.contains("/manifest.json")) cleanManifest.substringBefore("/manifest.json").trimEnd('/') else cleanManifest.trimEnd('/')
@@ -435,9 +435,12 @@ class DualDebridAddonEngine {
 
                             arr.take(18).forEach { el ->
                                 val obj = el.jsonObject
-                                val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: "Debrid"
-                                val title = (obj["title"]?.jsonPrimitive?.contentOrNull
-                                    ?: obj["description"]?.jsonPrimitive?.contentOrNull ?: name).replace("\n", " • ")
+                                val rawName = obj["name"]?.jsonPrimitive?.contentOrNull ?: "Debrid"
+                                val cleanName = rawName.replace('\n', ' ').trim()
+                                val rawDesc = obj["title"]?.jsonPrimitive?.contentOrNull
+                                    ?: obj["description"]?.jsonPrimitive?.contentOrNull
+                                    ?: cleanName
+                                val cleanTitle = rawDesc.replace('\n', ' ').trim()
                                 val direct = obj["url"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
                                 val hash = obj["infoHash"]?.jsonPrimitive?.contentOrNull?.lowercase()?.trim().orEmpty()
                                 val fileIdx = obj["fileIdx"]?.jsonPrimitive?.intOrNull ?: -1
@@ -448,7 +451,7 @@ class DualDebridAddonEngine {
                                         ?.get("request")?.jsonObject?.forEach { (k, v) ->
                                             v.jsonPrimitive.contentOrNull?.let { customHeaders[k] = it }
                                         }
-                                    val combined = "$name $title $direct"
+                                    val combined = "$cleanName $cleanTitle $direct"
                                     val upper = combined.uppercase()
                                     val heavyPenalty = if (isHeavyRemux(upper)) 9 else 0
                                     val isTrDub = isTurkishDubbedText(combined)
@@ -462,7 +465,7 @@ class DualDebridAddonEngine {
                                     val remuxSuffix = if (heavyPenalty > 0) " • REMUX" else ""
                                     immediateStreams.add(
                                         StreamSource(
-                                            title = "${name.replace("\n", " ")} • $title",
+                                            title = "$cleanName • $cleanTitle",
                                             url = direct,
                                             badge = "$baseBadge$remuxSuffix$dubSuffix",
                                             priority = (basePrio + heavyPenalty + trBonus).coerceAtLeast(1),
@@ -471,7 +474,7 @@ class DualDebridAddonEngine {
                                         )
                                     )
                                 } else if (hash.isNotEmpty() && (tbKey.isNotBlank() || rdKey.isNotBlank())) {
-                                    rawHashes.add(RawHashCand(name, title, hash, fileIdx))
+                                    rawHashes.add(RawHashCand(cleanName, cleanTitle, hash, fileIdx))
                                 }
                             }
 
@@ -503,7 +506,7 @@ class DualDebridAddonEngine {
                         val isInstant = cand.hash in cachedSet
                         extra.add(
                             StreamSource(
-                                title = "${cand.name.replace("\n", " ")} • ${cand.desc}",
+                                title = "${cand.name} • ${cand.desc}",
                                 url = "torbox://${cand.hash}:${cand.fileIdx}",
                                 badge = (if (isInstant) "TORBOX ⚡" else "TORBOX") + dubSuffix,
                                 priority = if (isInstant) 6 else 22,
@@ -513,7 +516,7 @@ class DualDebridAddonEngine {
                     } else if (rdKey.isNotBlank()) {
                         extra.add(
                             StreamSource(
-                                title = "${cand.name.replace("\n", " ")} • ${cand.desc}",
+                                title = "${cand.name} • ${cand.desc}",
                                 url = "rd://${cand.hash}:${cand.fileIdx}",
                                 badge = "RD+$dubSuffix",
                                 priority = 10,
