@@ -1,33 +1,38 @@
-name: DreamTv APK Derle
+name: DreamTv v2.0 APK Derle
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ "main" ]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Kodu Cek
+      - name: Kodlari Cek
         uses: actions/checkout@v4
 
       - name: JDK 17 Kur
         uses: actions/setup-java@v4
         with:
-          java-version: '17'
           distribution: 'temurin'
+          java-version: '17'
 
-      - name: Gradle Kur ve APK Derle
+      - name: Gradle Kur
         uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: '8.7'
 
-      - name: Debug APK Olustur
-        run: gradle assembleDebug
+      - name: Imzali DreamTv v2.0 Release APK Derle
+        run: gradle assembleRelease --no-daemon
 
-      - name: APK Dosyasini Yukle
+      - name: APK Dosyasini Hazirla
+        run: |
+          mkdir -p cikti
+          cp app/build/outputs/apk/release/*.apk cikti/DreamTv-v2.0-CinemaPro.apk
+
+      - name: DreamTv-v2.0-APK Yukle
         uses: actions/upload-artifact@v4
         with:
-          name: DreamTv-v1.1-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: DreamTv-v2.0-CinemaPro-APK
+          path: cikti/DreamTv-v2.0-CinemaPro.apk

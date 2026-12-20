@@ -1,0 +1,3 @@
+-keep class com.suprimenova.tv.model.** { *; }
+-dontwarn org.bouncycastle.**
+-dontwarn com.hierynomus.**
