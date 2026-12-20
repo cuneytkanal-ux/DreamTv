@@ -2,7 +2,6 @@
 import json
 import re
 import urllib.request
-import urllib.error
 import ssl
 from datetime import datetime, timezone
 
@@ -20,7 +19,6 @@ def check_url(url, timeout=7):
             code = resp.getcode()
             body = resp.read(40000).decode("utf-8", errors="ignore")
             if code and 200 <= code < 400 and len(body) > 500:
-                # Ana domaini ayikla
                 m = re.match(r"^(https?://[^/]+)", final_url)
                 base = m.group(1) if m else url.rstrip("/")
                 return True, base, body
@@ -50,7 +48,6 @@ def main():
 
         if ok:
             if final_base and final_base != current_url:
-                print(f"[YONLENDIRME] {prov['name']}: {current_url} -> {final_base}")
                 prov["baseUrl"] = final_base
                 changed = True
             new_sel = detect_dynamic_selectors(html)
@@ -59,32 +56,23 @@ def main():
                 changed = True
             continue
 
-        print(f"[KAPALI] {prov['name']} ({current_url}) ulasilamiyor, yeni adres araniyor...")
         pattern = prov.get("domainPattern", "")
-
-        # TLD taramasi (.nl, .cx, .to vb.)
         if "{tld}" in pattern and "candidateTlds" in prov:
             for tld in prov["candidateTlds"]:
-                cand = pattern.replace("{tld}", tld)
-                c_ok, c_base, c_html = check_url(cand)
+                c_ok, c_base, c_html = check_url(pattern.replace("{tld}", tld))
                 if c_ok:
-                    print(f"[BULUNDU] {prov['name']} yeni domain: {c_base}")
                     prov["baseUrl"] = c_base
                     prov["iframeSelector"] = detect_dynamic_selectors(c_html)
                     changed = True
                     break
-
-        # Sayisal domain taramasi (filmmodu17 -> 18, dizipal950 -> 951 vb.)
         elif "{num}" in pattern and "numRange" in prov:
-            start_n, end_n = prov["numRange"]
+            start_n = prov["numRange"][0]
             m_cur = re.search(r"(\d+)", current_url)
             if m_cur:
                 start_n = max(start_n, int(m_cur.group(1)))
             for num in range(start_n, start_n + 25):
-                cand = pattern.replace("{num}", str(num))
-                c_ok, c_base, c_html = check_url(cand, timeout=5)
+                c_ok, c_base, c_html = check_url(pattern.replace("{num}", str(num)), timeout=5)
                 if c_ok:
-                    print(f"[BULUNDU] {prov['name']} yeni numara: {c_base}")
                     prov["baseUrl"] = c_base
                     prov["numRange"] = [num, num + 40]
                     prov["iframeSelector"] = detect_dynamic_selectors(c_html)
@@ -98,7 +86,7 @@ def main():
             json.dump(data, f, indent=2, ensure_ascii=False)
         print("✅ kaynaklar.json guncellendi!")
     else:
-        print("✓ Tum kaynaklar aktif ve guncel.")
+        print("✓ Tum kaynaklar kontrol edildi.")
 
 if __name__ == "__main__":
     main()

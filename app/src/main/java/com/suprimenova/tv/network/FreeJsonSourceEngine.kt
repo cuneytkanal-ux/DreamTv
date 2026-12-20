@@ -39,7 +39,6 @@ class FreeJsonSourceEngine {
 
     private suspend fun loadProviders(): List<ProviderDef> = withContext(Dispatchers.IO) {
         runCatching {
-            // Cache atlamak icin zaman damgasi ekle -> GitHub'da guncellenen kaynaklar.json aninda cekilir
             val freshUrl = "${BuildConfig.KAYNAKLAR_JSON_URL}?t=${System.currentTimeMillis() / 60000}"
             val req = Request.Builder().url(freshUrl).header("User-Agent", userAgent).build()
             val body = client.newCall(req).execute().body?.string() ?: return@withContext emptyList()

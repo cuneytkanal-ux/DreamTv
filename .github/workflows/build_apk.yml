@@ -26,7 +26,7 @@ jobs:
           gradle-version: '8.7'
 
       - name: Imzali DreamTv v2.0 Release APK Derle
-        run: gradle assembleRelease --no-daemon
+        run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: APK Dosyasini Hazirla
         run: |

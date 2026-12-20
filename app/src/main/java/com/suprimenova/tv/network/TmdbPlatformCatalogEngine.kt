@@ -23,9 +23,7 @@ class TmdbPlatformCatalogEngine {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    private fun resolveApiKey(vault: NovaVaultConfig): String {
-        return vault.tmdbApiKey.ifBlank { BuildConfig.DEFAULT_TMDB_KEY }
-    }
+    private fun resolveApiKey(vault: NovaVaultConfig): String = vault.tmdbApiKey.ifBlank { BuildConfig.DEFAULT_TMDB_KEY }
 
     suspend fun fetchBuiltInPlatformSections(
         vault: NovaVaultConfig,
@@ -56,9 +54,7 @@ class TmdbPlatformCatalogEngine {
         specs.map { spec ->
             async(Dispatchers.IO) {
                 val items = fetchItems(spec.url, spec.mediaType, spec.badge, localVideoTitles)
-                if (items.isNotEmpty()) {
-                    CatalogRowSection(spec.id, spec.title, spec.addonName, spec.platformTag, spec.mediaType, items)
-                } else null
+                if (items.isNotEmpty()) CatalogRowSection(spec.id, spec.title, spec.addonName, spec.platformTag, spec.mediaType, items) else null
             }
         }.awaitAll().filterNotNull()
     }
