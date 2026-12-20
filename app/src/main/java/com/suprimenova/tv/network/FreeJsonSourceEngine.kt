@@ -24,9 +24,9 @@ class FreeJsonSourceEngine {
     private val externalTrDubFinder = ExternalTurkishDubFinder()
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(4, TimeUnit.SECONDS)
-        .readTimeout(5, TimeUnit.SECONDS)
-        .callTimeout(6, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .callTimeout(12, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
@@ -366,9 +366,9 @@ class FreeJsonSourceEngine {
             }
         }
 
-        val trHits = withTimeoutOrNull(5000L) { trDubApiJob.await() } ?: emptyList()
-        val httpHits = withTimeoutOrNull(5500L) { freeHttpAddonsJob.await() } ?: emptyList()
-        val webHits = scraperJobs.map { job -> withTimeoutOrNull(6500L) { job.await() } ?: emptyList() }.flatten()
+        val trHits = withTimeoutOrNull(10000L) { trDubApiJob.await() } ?: emptyList()
+        val httpHits = withTimeoutOrNull(11000L) { freeHttpAddonsJob.await() } ?: emptyList()
+        val webHits = scraperJobs.map { job -> withTimeoutOrNull(12000L) { job.await() } ?: emptyList() }.flatten()
         val allFree = trHits + httpHits + webHits
         allFree.distinctBy { it.url }.sortedByDescending { it.priority }
     }

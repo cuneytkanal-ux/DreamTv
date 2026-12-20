@@ -356,7 +356,6 @@ fun SuprimeNovaTvRoot(
                 }
                 if (snap.isNotEmpty()) {
                     itemStreams = snap
-                    loadingStreams = false
                 }
             }
 
@@ -1105,6 +1104,31 @@ fun UnifiedSourceSelectionScreen(
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
+
+    val freeStreams = remember(streams) {
+        streams.filter { s ->
+            val b = s.badge.uppercase()
+            b.contains("ÜCRETSİZ") || b.contains("UCRETSIZ") || b.contains("FREE") || b.contains("EV") || b.contains("NAS")
+        }
+    }
+    val debridStreams = remember(streams) {
+        streams.filterNot { s ->
+            val b = s.badge.uppercase()
+            b.contains("ÜCRETSİZ") || b.contains("UCRETSIZ") || b.contains("FREE") || b.contains("EV") || b.contains("NAS")
+        }
+    }
+
+    var selectedSourceTab by remember(item.id) { mutableStateOf("DEBRID") }
+    var userManuallyPickedTab by remember(item.id) { mutableStateOf(false) }
+
+    LaunchedEffect(freeStreams.size, debridStreams.size) {
+        if (!userManuallyPickedTab && debridStreams.isEmpty() && freeStreams.isNotEmpty()) {
+            selectedSourceTab = "FREE"
+        }
+    }
+
+    val displayedStreams = if (selectedSourceTab == "FREE") freeStreams else debridStreams
+
     Column(modifier = Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             PlayerChipButton("← Geri") { onBack() }
@@ -1128,12 +1152,34 @@ fun UnifiedSourceSelectionScreen(
         }
 
         Spacer(Modifier.height(12.dp))
-        Text(
-            "Birleşik Kaynaklar (Ücretsiz Oto-Web + Nuvio + TorBox + Real-Debrid + NAS Ev Arşivi)",
-            color = Color(0xFFA78BFA),
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold
-        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            PlayerChipButton(
+                label = "⚡ Debrid & TorBox (${debridStreams.size})",
+                isSelected = selectedSourceTab == "DEBRID"
+            ) {
+                userManuallyPickedTab = true
+                selectedSourceTab = "DEBRID"
+            }
+
+            PlayerChipButton(
+                label = "🟢 Ücretsiz & Yerel (${freeStreams.size})",
+                isSelected = selectedSourceTab == "FREE"
+            ) {
+                userManuallyPickedTab = true
+                selectedSourceTab = "FREE"
+            }
+
+            if (loading) {
+                Spacer(Modifier.width(6.dp))
+                CircularProgressIndicator(
+                    color = Color(0xFF22D3EE),
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
         resolvingMsg?.let {
             Spacer(Modifier.height(6.dp))
             Text(
@@ -1144,17 +1190,28 @@ fun UnifiedSourceSelectionScreen(
         }
         Spacer(Modifier.height(10.dp))
 
-        if (loading) {
-            CircularProgressIndicator(color = Color(0xFF22D3EE))
-        } else if (streams.isEmpty()) {
+        if (loading && displayedStreams.isEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CircularProgressIndicator(color = Color(0xFF22D3EE), modifier = Modifier.size(26.dp))
+                Text(
+                    if (selectedSourceTab == "FREE") "Ücretsiz kaynaklar (kaynaklar.json & açık akışlar) taranıyor..."
+                    else "TorBox & Debrid bulut kaynakları getiriliyor...",
+                    color = Color(0xFFCBD5E1)
+                )
+            }
+        } else if (displayedStreams.isEmpty()) {
             Text(
-                "Kaynak bulunamadı. '🧩 Eklentiler & Pluginler' veya '☁ Nuvio & AI Kasası' sekmesinden eklentilerinizi ve Debrid anahtarlarınızı kontrol edin.",
+                if (selectedSourceTab == "FREE")
+                    "Bu içerik için ücretsiz/yerel akış bulunamadı. Üstten '⚡ Debrid & TorBox (${debridStreams.size})' sekmesine geçebilirsiniz."
+                else
+                    "Debrid kaynağı bulunamadı. Üstten '🟢 Ücretsiz & Yerel (${freeStreams.size})' sekmesine geçebilir veya Kasa'dan TorBox anahtarınızı kontrol edebilirsiniz.",
                 color = Color(0xFF94A3B8)
             )
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(streams) { src ->
+                items(displayedStreams) { src ->
                     val bColor = when {
+                        src.badge.contains("ÜCRETSİZ") -> Color(0xFF10B981)
                         src.isTurkishDub -> Color(0xFF10B981)
                         src.badge.contains("EV") -> Color(0xFF34D399)
                         src.badge.contains("TORBOX") -> Color(0xFF22D3EE)

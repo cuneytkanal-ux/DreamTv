@@ -113,7 +113,7 @@ fun ModernCinemaPlayer(
     var usingEmbeddedSub by remember { mutableStateOf(false) }
     var syncOffsetMs by remember { mutableLongStateOf(0L) }
     var toastBanner by remember { mutableStateOf<String?>(null) }
-    var liveDubEnabled by remember { mutableStateOf(vault.enableAiLiveDubbing) }
+    var liveDubEnabled by remember(streamUrl) { mutableStateOf(false) }
     var autoDubEvaluated by remember(streamUrl) { mutableStateOf(false) }
     var selectedVoicePref by remember { mutableStateOf(vault.preferredDubVoice) }
 
@@ -226,7 +226,7 @@ fun ModernCinemaPlayer(
         createPlayer(headers).apply {
             trackSelectionParameters = trackSelectionParameters
                 .buildUpon()
-                .setPreferredAudioLanguage("tr")
+                .setPreferredTextLanguage("tr")
                 .build()
 
             addListener(object : Player.Listener {
@@ -333,42 +333,27 @@ fun ModernCinemaPlayer(
                 audioTracks.firstOrNull { !it.languageCode.lowercase().startsWith("en") }
             } else null
 
+            autoDubEvaluated = true
+            activeStudioHitId = null
+            liveDubEnabled = false
+            dubController.detachExternalStudioDub()
+            dubController.stopAiDubbingOnly()
+            exoPlayer.volume = 1.0f
+            subtitlesEnabled = true
+
             if (embeddedTr != null) {
-                autoDubEvaluated = true
-                activeStudioHitId = null
-                liveDubEnabled = false
-                dubController.detachExternalStudioDub()
-                dubController.stopAiDubbingOnly()
                 runCatching {
                     val grp = exoPlayer.currentTracks.groups.getOrNull(embeddedTr.groupIndex)
                     if (grp != null && embeddedTr.trackIndex < grp.length) {
                         exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
                             .buildUpon()
-                            .setPreferredAudioLanguage("tr")
                             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
                             .setOverrideForType(TrackSelectionOverride(grp.mediaTrackGroup, embeddedTr.trackIndex))
                             .build()
                         refreshTracksFromPlayer(exoPlayer)
                     }
                 }
-                toastBanner = "🇹🇷 Gömülü Türkçe Dublaj Aktif Edildi"
-            } else if (externalStudioHits.isNotEmpty()) {
-                val bestHit = externalStudioHits.first()
-                autoDubEvaluated = true
-                liveDubEnabled = false
-                activeStudioHitId = bestHit.id
-                dubController.attachExternalStudioDub(bestHit)
-                toastBanner = "🇹🇷 Harici Stüdyo Dublaj Eşleştirildi: ${bestHit.label}"
-            } else if (isKnownTurkishDubStream && audioTracks.size <= 1) {
-                autoDubEvaluated = true
-                liveDubEnabled = false
-                toastBanner = "🇹🇷 Türkçe Dublaj Akışı Oynatılıyor"
-            } else if (vault.autoTrDubFallback && activeExternalCues.isNotEmpty()) {
-                autoDubEvaluated = true
-                activeStudioHitId = null
-                dubController.detachExternalStudioDub()
-                liveDubEnabled = true
-                toastBanner = "🤖 Hazır TR dublaj yok -> Yapay Zeka Canlı Türkçe Dublaj başladı!"
+                toastBanner = "Gömülü Türkçe Ses + Altyazı Hazır"
             }
         }
     }
@@ -635,11 +620,48 @@ fun ModernCinemaPlayer(
                 },
                 text = {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.heightIn(max = 390.dp)) {
-                        if (audioTracks.isEmpty()) {
-                            item {
-                                Text("Bu filmde tek bir varsayılan orijinal ses kanalı bulunuyor.", color = Color(0xFFCBD5E1), fontSize = 13.sp)
+                        item {
+                            TrackMenuOptionRow(
+                                label = "🎬 Varsayılan Orijinal Ses (Yapay / Harici Dublajı Kapat)",
+                                selected = !liveDubEnabled && activeStudioHitId == null
+                            ) {
+                                runCatching {
+                                    activeStudioHitId = null
+                                    liveDubEnabled = false
+                                    dubController.detachExternalStudioDub()
+                                    dubController.stopAiDubbingOnly()
+                                    dubController.stopImmediately()
+                                    exoPlayer.volume = 1.0f
+                                    val origTrack = audioTracks.firstOrNull {
+                                        val c = it.languageCode.lowercase()
+                                        c.startsWith("en") || c == "und" || c.isBlank()
+                                    } ?: audioTracks.firstOrNull()
+                                    if (origTrack != null) {
+                                        val grp = exoPlayer.currentTracks.groups.getOrNull(origTrack.groupIndex)
+                                        if (grp != null && origTrack.trackIndex < grp.length) {
+                                            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                                .buildUpon()
+                                                .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                                                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                                                .setOverrideForType(TrackSelectionOverride(grp.mediaTrackGroup, origTrack.trackIndex))
+                                                .build()
+                                        }
+                                    } else {
+                                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                            .buildUpon()
+                                            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                                            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                                            .build()
+                                    }
+                                    refreshTracksFromPlayer(exoPlayer)
+                                    toastBanner = "Orijinal Film Sesi Aktif"
+                                }
+                                showAudioDialog = false
+                                touchInteraction()
                             }
-                        } else {
+                        }
+
+                        if (audioTracks.isNotEmpty()) {
                             items(audioTracks, key = { it.id }) { track ->
                                 TrackMenuOptionRow(
                                     label = track.label,
@@ -652,13 +674,16 @@ fun ModernCinemaPlayer(
                                             liveDubEnabled = false
                                             dubController.detachExternalStudioDub()
                                             dubController.stopAiDubbingOnly()
+                                            dubController.stopImmediately()
+                                            exoPlayer.volume = 1.0f
                                             exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
                                                 .buildUpon()
+                                                .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
                                                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
                                                 .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, track.trackIndex))
                                                 .build()
                                             refreshTracksFromPlayer(exoPlayer)
-                                            toastBanner = "🔊 Ses: ${track.label}"
+                                            toastBanner = "Ses: ${track.label}"
                                         }
                                     }
                                     showAudioDialog = false
@@ -753,6 +778,8 @@ fun ModernCinemaPlayer(
                                 liveDubEnabled = !liveDubEnabled
                                 if (!liveDubEnabled) {
                                     dubController.stopAiDubbingOnly()
+                                    dubController.stopImmediately()
+                                    exoPlayer.volume = 1.0f
                                 } else if (activeExternalCues.isEmpty()) {
                                     toastBanner = "⏳ Altyazı indiriliyor, birkaç saniye içinde AI Türkçe Dublaj başlayacak..."
                                 } else {
