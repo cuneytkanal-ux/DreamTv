@@ -525,6 +525,8 @@ fun SuprimeNovaTvRoot(
             onBack = { activeSession = null }
         )
         }
+    
+        return@SuprimeNovaTvRoot
     }
 
     if (currentTab == NovaTab.LIVE_TV && selectedItem == null) {
