@@ -1,10 +1,28 @@
 {
-  "version": 6,
+  "version": 7,
   "autoUpdated": true,
+  "embedProviders": [
+    {
+      "name": "VidLink Pro 1080p",
+      "movieUrl": "https://vidlink.pro/movie/{tmdb}",
+      "seriesUrl": "https://vidlink.pro/tv/{tmdb}/{s}/{e}",
+      "referer": "https://vidlink.pro/"
+    },
+    {
+      "name": "VidSrc CC (Hızlı HLS)",
+      "movieUrl": "https://vidsrc.cc/v2/embed/movie/{imdb}",
+      "seriesUrl": "https://vidsrc.cc/v2/embed/tv/{imdb}/{s}/{e}",
+      "referer": "https://vidsrc.cc/"
+    },
+    {
+      "name": "AutoEmbed Multi-Server",
+      "movieUrl": "https://player.autoembed.cc/embed/movie/{imdb}",
+      "seriesUrl": "https://player.autoembed.cc/embed/tv/{imdb}/{s}/{e}",
+      "referer": "https://player.autoembed.cc/"
+    }
+  ],
   "freeStremioHttpAddons": [
-    "https://publicdomainmovies.strem.io/manifest.json",
-    "https://stremify.hayd.uk/manifest.json",
-    "https://nuviostreams.hayd.uk/manifest.json"
+    "https://publicdomainmovies.strem.io/manifest.json"
   ],
   "directStreams": []
 }

@@ -328,70 +328,84 @@ fun SuprimeNovaTvRoot(
         refreshEverything()
     }
 
-    fun loadItemStreams(item: CatalogItem, season: Int, episode: Int) {
-        selectedItem = item
-        resolvingStreamMsg = null
-        loadingStreams = true
-        scope.launch {
-            val (origTitle, tmdbImdb) = if (item.id.startsWith("tmdb:")) {
-                tmdbPlatformEngine.fetchOriginalTitleAndImdb(item.id, item.type, vault)
-            } else ("" to "")
-            val preImdb = item.imdbId.ifBlank { tmdbImdb }
-            val seedItem = if (preImdb.isNotBlank()) item.copy(imdbId = preImdb) else item
-            val resolvedImdb = debridEngine.ensureImdbId(seedItem, vault).ifBlank { preImdb }
-            val updatedItem = seedItem.copy(imdbId = resolvedImdb)
-            selectedItem = updatedItem
+    fun loadItemStreams(item: CatalogItem, season: Int = 1, episode: Int = 1) {
+            streamFetchJob?.cancel()
+            itemStreams = emptyList()
+            resolvingStreamMsg = null
+            loadingStreams = true
+            streamFetchJob = scope.launch {
+                val tmdbNumericId = if (item.id.startsWith("tmdb:")) item.id.removePrefix("tmdb:").trim() else ""
+                val (origTitle, tmdbImdb) = if (tmdbNumericId.isNotBlank()) {
+                    kotlinx.coroutines.withTimeoutOrNull(2500L) {
+                        tmdbPlatformEngine.fetchOriginalTitleAndImdb(item.id, item.type, vault)
+                    } ?: ("" to "")
+                } else ("" to "")
 
-            val cleanKey = updatedItem.title.take(6)
-            val matchingLan = lanVideos.filter { it.title.contains(cleanKey, ignoreCase = true) }
-            if (matchingLan.isNotEmpty()) {
-                itemStreams = matchingLan
-                loadingStreams = false
-            }
-
-            val synchronizedStreams = java.util.Collections.synchronizedList(mutableListOf<StreamSource>())
-            synchronizedStreams.addAll(matchingLan)
-
-            fun publishProgress() {
-                val snap = synchronized(synchronizedStreams) {
-                    synchronizedStreams.distinctBy { it.url }
+                val fastImdb = when {
+                    item.imdbId.startsWith("tt") -> item.imdbId
+                    tmdbImdb.startsWith("tt") -> tmdbImdb
+                    else -> kotlinx.coroutines.withTimeoutOrNull(2500L) {
+                        debridEngine.ensureImdbId(item, vault)
+                    }.orEmpty()
                 }
-                if (snap.isNotEmpty()) {
-                    itemStreams = snap
-                }
-            }
 
-            kotlinx.coroutines.coroutineScope {
-                val cloudJob = launch {
-                    if (resolvedImdb.isNotBlank()) {
-                        val cloud = debridEngine.fetchAllStreams(
-                            vault = vault,
-                            type = updatedItem.type,
-                            imdbId = resolvedImdb,
-                            itemTitle = updatedItem.title,
-                            season = season,
-                            episode = episode
-                        )
-                        if (cloud.isNotEmpty()) {
-                            synchronizedStreams.addAll(cloud)
-                            publishProgress()
+                val updatedItem = if (fastImdb.isNotBlank()) item.copy(imdbId = fastImdb) else item
+                selectedItem = updatedItem
+
+                val cleanKey = updatedItem.title.take(6)
+                val matchingLan = lanVideos.filter { it.title.contains(cleanKey, ignoreCase = true) }
+
+                val liveMap = java.util.concurrent.ConcurrentHashMap<String, StreamSource>()
+                matchingLan.forEach { liveMap[it.url] = it }
+                if (liveMap.isNotEmpty()) {
+                    itemStreams = liveMap.values.sortedBy { it.priority }
+                }
+
+                fun mergeAndPublish(batch: List<StreamSource>) {
+                    var changed = false
+                    batch.forEach { s ->
+                        if (liveMap.putIfAbsent(s.url, s) == null) changed = true
+                    }
+                    if (changed) {
+                        itemStreams = liveMap.values.sortedBy { it.priority }
+                    }
+                }
+
+                val hasDebridAccount = vault.torBoxApiKey.isNotBlank() || vault.realDebridToken.isNotBlank() ||
+                    vault.addonUrls.isNotEmpty() || vault.nuvioPluginUrls.isNotEmpty()
+
+                kotlinx.coroutines.coroutineScope {
+                    val cloudJob = launch {
+                        if (fastImdb.startsWith("tt") && hasDebridAccount) {
+                            debridEngine.fetchAllStreamsProgressive(
+                                vault = vault,
+                                type = updatedItem.type,
+                                imdbId = fastImdb,
+                                itemTitle = updatedItem.title,
+                                season = season,
+                                episode = episode,
+                                onBatchReady = { batch -> mergeAndPublish(batch) }
+                            )
                         }
                     }
-                }
-                val freeJob = launch {
-                    val freeWeb = freeJsonEngine.searchFreeStreams(updatedItem, origTitle, season, episode)
-                    if (freeWeb.isNotEmpty()) {
-                        synchronizedStreams.addAll(0, freeWeb)
-                        publishProgress()
+                    val freeJob = launch {
+                        freeJsonEngine.searchFreeStreamsProgressive(
+                            context = context,
+                            item = updatedItem,
+                            tmdbNumericId = tmdbNumericId,
+                            originalTitle = origTitle,
+                            season = season,
+                            episode = episode,
+                            onPartialFound = { batch -> mergeAndPublish(batch) }
+                        )
                     }
+                    cloudJob.join()
+                    freeJob.join()
                 }
-                cloudJob.join()
-                freeJob.join()
+                itemStreams = liveMap.values.sortedBy { it.priority }
+                loadingStreams = false
             }
-            itemStreams = synchronized(synchronizedStreams) { synchronizedStreams.distinctBy { it.url } }
-            loadingStreams = false
         }
-    }
 
     // ÜST BARSIZ, OTOMATİK GİZLENEN ALT PLAYER (HİBRİT TR DUBLAJ + SES DİLİ & ALTYAZI DİLİ SEÇİMLİ)
     if (activeSession != null) {
@@ -591,6 +605,7 @@ fun SuprimeNovaTvRoot(
                 Box(modifier = Modifier.fillMaxSize()) {
                 if (selectedItem != null) {
                     UnifiedSourceSelectionScreen(
+                        hasDebridConfigured = vault.torBoxApiKey.isNotBlank() || vault.realDebridToken.isNotBlank(),
                         item = selectedItem!!,
                         season = selectedSeason,
                         episode = selectedEpisode,
@@ -1095,6 +1110,7 @@ fun NovaActionRowCard(title: String, badge: String, badgeColor: Color = Color(0x
 
 @Composable
 fun UnifiedSourceSelectionScreen(
+    hasDebridConfigured: Boolean = true,
     item: CatalogItem,
     season: Int,
     episode: Int,
@@ -1120,7 +1136,7 @@ fun UnifiedSourceSelectionScreen(
         }
     }
 
-    var selectedSourceTab by remember(item.id) { mutableStateOf("DEBRID") }
+    var selectedSourceTab by remember(item.id, hasDebridConfigured) { mutableStateOf(if (hasDebridConfigured) "DEBRID" else "FREE") }
     var userManuallyPickedTab by remember(item.id) { mutableStateOf(false) }
 
     LaunchedEffect(freeStreams.size, debridStreams.size) {
@@ -1156,6 +1172,16 @@ fun UnifiedSourceSelectionScreen(
         Spacer(Modifier.height(12.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            val instantBest = displayedStreams.firstOrNull() ?: streams.firstOrNull()
+            if (instantBest != null) {
+                PlayerChipButton(
+                    label = "▶ Hemen Oynat (${instantBest.badge})",
+                    isSelected = true
+                ) {
+                    onSelectSource(instantBest)
+                }
+            }
+
             PlayerChipButton(
                 label = "⚡ Debrid & TorBox (${debridStreams.size})",
                 isSelected = selectedSourceTab == "DEBRID"

@@ -340,6 +340,202 @@ class DualDebridAddonEngine {
         results.distinctBy { it.id }
     }
 
+
+    suspend fun fetchAllStreamsProgressive(
+        vault: NovaVaultConfig,
+        type: String,
+        imdbId: String,
+        itemTitle: String,
+        season: Int = 1,
+        episode: Int = 1,
+        onBatchReady: (List<StreamSource>) -> Unit
+    ): List<StreamSource> = withContext(Dispatchers.IO) {
+        val cleanImdb = imdbId.substringBefore(":").trim()
+        if (!cleanImdb.startsWith("tt")) return@withContext emptyList()
+        val queryId = if (type == "series") "$cleanImdb:$season:$episode" else cleanImdb
+
+        val liveCollected = java.util.Collections.synchronizedList(mutableListOf<StreamSource>())
+        fun emitNow() {
+            val snap = synchronized(liveCollected) {
+                liveCollected.distinctBy { it.url }.sortedBy { it.priority }
+            }
+            if (snap.isNotEmpty()) onBatchReady(snap)
+        }
+
+        fun isHeavyRemux(text: String): Boolean {
+            val u = text.uppercase()
+            return "REMUX" in u || "BDMV" in u || "TRUEHD" in u || "70 GB" in u || "80 GB" in u
+        }
+
+        fun isTurkishDubbedText(text: String): Boolean {
+            val u = text.uppercase()
+            val hasDubTag = "DUBLAJ" in u || "TR DUB" in u || "TR-DUB" in u ||
+                "DUAL TR" in u || "TR DUAL" in u || "TR-EN" in u || "EN-TR" in u ||
+                "TURKISH AUDIO" in u || "TURKCE SES" in u || "TÜRKÇE SES" in u
+            val subOnly = "ALTYAZI" in u || "SUB ONLY" in u || "TR SUB" in u
+            return hasDubTag && !subOnly
+        }
+
+        val tbKey = vault.torBoxApiKey.trim()
+        val rdKey = vault.realDebridToken.trim()
+
+        val fastBuiltInDebridAddons = buildList {
+            if (tbKey.isNotBlank()) {
+                add("https://stremio.torbox.app/$tbKey/manifest.json")
+                add("https://torrentio.strem.fun/sort=qualitysize|debridoptions=nodownloadlinks|torbox=$tbKey/manifest.json")
+            } else if (rdKey.isNotBlank()) {
+                add("https://torrentio.strem.fun/sort=qualitysize|debridoptions=nodownloadlinks|realdebrid=$rdKey/manifest.json")
+            }
+        }
+
+        val userAddons = (vault.addonUrls + vault.nuvioPluginUrls)
+            .filterNot { it in vault.disabledAddonUrls }
+            .distinct()
+
+        val effectiveAddons = (fastBuiltInDebridAddons + userAddons)
+            .distinct()
+            .ifEmpty {
+                if (tbKey.isNotBlank() || rdKey.isNotBlank()) listOf("https://torrentio.strem.fun/manifest.json")
+                else emptyList()
+            }
+
+        data class RawHashCand(val name: String, val desc: String, val hash: String, val fileIdx: Int)
+        val rawHashes = java.util.Collections.synchronizedList(mutableListOf<RawHashCand>())
+
+        coroutineScope {
+            val cloudJob = async {
+                if (tbKey.isNotBlank()) {
+                    val hits = withTimeoutOrNull(3000L) {
+                        runCatching { searchPersonalTorBoxCloud(tbKey, itemTitle) }.getOrDefault(emptyList())
+                    }.orEmpty()
+                    if (hits.isNotEmpty()) {
+                        liveCollected.addAll(hits)
+                        emitNow()
+                    }
+                }
+            }
+
+            val addonJobs = effectiveAddons.map { manifestUrl ->
+                async {
+                    withTimeoutOrNull(4200L) {
+                        runCatching {
+                            val cleanManifest = manifestUrl.replaceFirst(Regex("^(stremio|nuvio)://", RegexOption.IGNORE_CASE), "https://")
+                            val base = if (cleanManifest.contains("/manifest.json")) cleanManifest.substringBefore("/manifest.json").trimEnd('/') else cleanManifest.trimEnd('/')
+                            val queryPart = if (cleanManifest.contains("manifest.json")) cleanManifest.substringAfter("manifest.json", "") else ""
+                            val encodedId = URLEncoder.encode(queryId, "UTF-8").replace("%3A", ":")
+                            val streamUrl = "$base/stream/$type/$encodedId.json$queryPart"
+
+                            val req = Request.Builder().url(streamUrl).header("User-Agent", BROWSER_UA).build()
+                            val body = fastStreamClient.newCall(req).execute().use {
+                                if (it.isSuccessful) it.body?.string() else null
+                            } ?: return@runCatching
+
+                            val arr = json.parseToJsonElement(body).jsonObject["streams"]?.jsonArray ?: return@runCatching
+                            val immediateStreams = mutableListOf<StreamSource>()
+
+                            arr.take(18).forEach { el ->
+                                val obj = el.jsonObject
+                                val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: "Debrid"
+                                val title = (obj["title"]?.jsonPrimitive?.contentOrNull
+                                    ?: obj["description"]?.jsonPrimitive?.contentOrNull ?: name).replace("\n", " • ").replace("
+", " • ")
+                                val direct = obj["url"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                                val hash = obj["infoHash"]?.jsonPrimitive?.contentOrNull?.lowercase()?.trim().orEmpty()
+                                val fileIdx = obj["fileIdx"]?.jsonPrimitive?.intOrNull ?: -1
+
+                                if (direct.startsWith("http")) {
+                                    val customHeaders = mutableMapOf<String, String>()
+                                    obj["behaviorHints"]?.jsonObject?.get("proxyHeaders")?.jsonObject
+                                        ?.get("request")?.jsonObject?.forEach { (k, v) ->
+                                            v.jsonPrimitive.contentOrNull?.let { customHeaders[k] = it }
+                                        }
+                                    val combined = "$name $title $direct"
+                                    val upper = combined.uppercase()
+                                    val heavyPenalty = if (isHeavyRemux(upper)) 9 else 0
+                                    val isTrDub = isTurkishDubbedText(combined)
+                                    val trBonus = if (isTrDub) -5 else 0
+                                    val (baseBadge, basePrio) = when {
+                                        "TORBOX" in upper || "TB+" in upper || "stremio.torbox.app" in manifestUrl -> "TORBOX ⚡" to 3
+                                        "RD+" in upper || "REALDEBRID" in upper -> "RD+ ⚡" to 4
+                                        else -> "DEBRID ⚡" to 7
+                                    }
+                                    val dubSuffix = if (isTrDub) " • 🇹🇷 TR DUBLAJ" else ""
+                                    val remuxSuffix = if (heavyPenalty > 0) " • REMUX" else ""
+                                    immediateStreams.add(
+                                        StreamSource(
+                                            title = "${name.replace("
+", " ")} • $title",
+                                            url = direct,
+                                            badge = "$baseBadge$remuxSuffix$dubSuffix",
+                                            priority = (basePrio + heavyPenalty + trBonus).coerceAtLeast(1),
+                                            headers = customHeaders,
+                                            isTurkishDub = isTrDub
+                                        )
+                                    )
+                                } else if (hash.isNotEmpty() && (tbKey.isNotBlank() || rdKey.isNotBlank())) {
+                                    rawHashes.add(RawHashCand(name, title, hash, fileIdx))
+                                }
+                            }
+
+                            if (immediateStreams.isNotEmpty()) {
+                                liveCollected.addAll(immediateStreams)
+                                emitNow()
+                            }
+                        }
+                    }
+                }
+            }
+
+            cloudJob.await()
+            addonJobs.forEach { it.await() }
+
+            val distinctHashes = synchronized(rawHashes) { rawHashes.distinctBy { "${it.hash}:${it.fileIdx}" }.take(12) }
+            if (distinctHashes.isNotEmpty()) {
+                val cachedSet = if (tbKey.isNotBlank()) {
+                    withTimeoutOrNull(2500L) {
+                        runCatching { checkTorBoxCachedHashes(tbKey, distinctHashes.map { it.hash }.distinct()) }.getOrDefault(emptySet())
+                    }.orEmpty()
+                } else emptySet()
+
+                val extra = mutableListOf<StreamSource>()
+                distinctHashes.forEach { cand ->
+                    val isTrDub = isTurkishDubbedText("${cand.name} ${cand.desc}")
+                    val dubSuffix = if (isTrDub) " • 🇹🇷 TR DUBLAJ" else ""
+                    if (tbKey.isNotBlank()) {
+                        val isInstant = cand.hash in cachedSet
+                        extra.add(
+                            StreamSource(
+                                title = "${cand.name.replace("
+", " ")} • ${cand.desc}",
+                                url = "torbox://${cand.hash}:${cand.fileIdx}",
+                                badge = (if (isInstant) "TORBOX ⚡" else "TORBOX") + dubSuffix,
+                                priority = if (isInstant) 6 else 22,
+                                isTurkishDub = isTrDub
+                            )
+                        )
+                    } else if (rdKey.isNotBlank()) {
+                        extra.add(
+                            StreamSource(
+                                title = "${cand.name.replace("
+", " ")} • ${cand.desc}",
+                                url = "rd://${cand.hash}:${cand.fileIdx}",
+                                badge = "RD+$dubSuffix",
+                                priority = 10,
+                                isTurkishDub = isTrDub
+                            )
+                        )
+                    }
+                }
+                if (extra.isNotEmpty()) {
+                    liveCollected.addAll(extra)
+                    emitNow()
+                }
+            }
+        }
+
+        synchronized(liveCollected) { liveCollected.distinctBy { it.url }.sortedBy { it.priority } }
+    }
+
     suspend fun fetchAllStreams(
         vault: NovaVaultConfig,
         type: String,
