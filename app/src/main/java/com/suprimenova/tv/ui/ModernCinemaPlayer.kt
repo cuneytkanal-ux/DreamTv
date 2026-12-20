@@ -85,6 +85,7 @@ fun ModernCinemaPlayer(
     onSwitchToTrDubSource: (StreamSource, Long) -> Unit = { _, _ -> },
     onSaveDubVoicePref: (String) -> Unit = {},
     createPlayer: (Map<String, String>) -> ExoPlayer,
+    onStreamFailed: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -100,6 +101,14 @@ fun ModernCinemaPlayer(
     var isPlaying by remember { mutableStateOf(true) }
     var isBuffering by remember { mutableStateOf(true) }
     var playerErrorMsg by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(playerErrorMsg, streamUrl) {
+        val err = playerErrorMsg
+        if (!err.isNullOrBlank()) {
+            kotlinx.coroutines.delay(900L)
+            onStreamFailed(err)
+        }
+    }
     var ioRetryCount by remember { mutableIntStateOf(0) }
 
     var audioTracks by remember { mutableStateOf<List<EmbeddedTrackOption>>(emptyList()) }

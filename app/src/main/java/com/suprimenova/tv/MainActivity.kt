@@ -521,6 +521,7 @@ fun SuprimeNovaTvRoot(
                 vaultStore.update { it.copy(preferredDubVoice = pref) }
             },
             createPlayer = { hdrs -> createNovaExoPlayer(context, hdrs) },
+            onStreamFailed = { err -> trySwitchNextInSession(err) },
             onBack = { activeSession = null }
         )
         }
