@@ -57,29 +57,17 @@ class TmdbPlatformCatalogEngine {
             async(Dispatchers.IO) {
                 val items = fetchItems(spec.url, spec.mediaType, spec.badge, localVideoTitles)
                 if (items.isNotEmpty()) {
-                    CatalogRowSection(
-                        id = spec.id,
-                        title = spec.title,
-                        addonName = spec.addonName,
-                        platformTag = spec.platformTag,
-                        mediaType = spec.mediaType,
-                        items = items
-                    )
+                    CatalogRowSection(spec.id, spec.title, spec.addonName, spec.platformTag, spec.mediaType, items)
                 } else null
             }
         }.awaitAll().filterNotNull()
     }
 
-    suspend fun searchTmdb(
-        query: String,
-        vault: NovaVaultConfig,
-        localVideoTitles: List<String>
-    ): List<CatalogItem> = withContext(Dispatchers.IO) {
+    suspend fun searchTmdb(query: String, vault: NovaVaultConfig, localVideoTitles: List<String>): List<CatalogItem> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
         val key = resolveApiKey(vault)
         val enc = URLEncoder.encode(query.trim(), "UTF-8")
-        val url = "https://api.themoviedb.org/3/search/multi?api_key=$key&language=tr-TR&query=$enc"
-        fetchItems(url, "auto", "DreamTv", localVideoTitles)
+        fetchItems("https://api.themoviedb.org/3/search/multi?api_key=$key&language=tr-TR&query=$enc", "auto", "DreamTv", localVideoTitles)
     }
 
     suspend fun resolveImdbFromTmdbId(rawId: String, mediaType: String, vault: NovaVaultConfig): String = withContext(Dispatchers.IO) {
@@ -88,21 +76,13 @@ class TmdbPlatformCatalogEngine {
         val key = resolveApiKey(vault)
         val endpoint = if (mediaType == "series") "tv" else "movie"
         runCatching {
-            val req = Request.Builder()
-                .url("https://api.themoviedb.org/3/$endpoint/$numId/external_ids?api_key=$key")
-                .build()
+            val req = Request.Builder().url("https://api.themoviedb.org/3/$endpoint/$numId/external_ids?api_key=$key").build()
             val body = client.newCall(req).execute().body?.string() ?: return@withContext ""
-            val obj = json.parseToJsonElement(body).jsonObject
-            obj["imdb_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            json.parseToJsonElement(body).jsonObject["imdb_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
         }.getOrDefault("")
     }
 
-    private fun fetchItems(
-        url: String,
-        defaultType: String,
-        badge: String,
-        localVideoTitles: List<String>
-    ): List<CatalogItem> {
+    private fun fetchItems(url: String, defaultType: String, badge: String, localVideoTitles: List<String>): List<CatalogItem> {
         return runCatching {
             val req = Request.Builder().url(url).build()
             val body = client.newCall(req).execute().body?.string() ?: return emptyList()
@@ -134,7 +114,7 @@ class TmdbPlatformCatalogEngine {
                     type = if (isSeries) "series" else "movie",
                     poster = "https://image.tmdb.org/t/p/w500$posterPath",
                     backdrop = if (backdropPath.isNotEmpty()) "https://image.tmdb.org/t/p/w1280$backdropPath" else "https://image.tmdb.org/t/p/w500$posterPath",
-                    description = desc.ifBlank { "Türkçe özet yakında eklenecek." },
+                    description = desc.ifBlank { "Türkçe özet mevcut değil." },
                     year = date.take(4),
                     rating = if (vote > 0) String.format("%.1f", vote) else "",
                     platformBadge = badge,
@@ -145,12 +125,7 @@ class TmdbPlatformCatalogEngine {
     }
 
     private data class SectionSpec(
-        val id: String,
-        val title: String,
-        val addonName: String,
-        val platformTag: String,
-        val mediaType: String,
-        val url: String,
-        val badge: String
+        val id: String, val title: String, val addonName: String,
+        val platformTag: String, val mediaType: String, val url: String, val badge: String
     )
 }

@@ -1,0 +1,26 @@
+name: Kaynaklar.json Otomatik Guncelleyici
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-sources:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Depoyu Cek
+        uses: actions/checkout@v4
+
+      - name: Siteleri Tara ve Yeni Domainleri Bul
+        run: python3 scripts/update_kaynaklar.py
+
+      - name: Degisiklik Varsa Kaydet
+        run: |
+          git config user.name "DreamTv-AutoBot"
+          git config user.email "bot@dreamtv.local"
+          git add kaynaklar.json
+          git diff --staged --quiet || (git commit -m "Oto-Bot: Guncel kaynak domainleri yenilendi" && git push)

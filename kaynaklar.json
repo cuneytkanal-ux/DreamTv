@@ -1,23 +1,58 @@
 {
-  "version": 2,
+  "version": 4,
+  "autoUpdated": true,
+  "fallbackPattern": "(?:https?:\\\\?/\\\\?/[^\"'\\s<>\\\\]+?\\.(?:m3u8|mp4)(?:\\?[^\"'\\s<>\\\\]*)?|\"file\"\\s*:\\s*\"(https?:[^\"]+)\"|\"src\"\\s*:\\s*\"(https?:[^\"]+\\.(?:m3u8|mp4)[^\"]*)\")",
   "providers": [
     {
+      "id": "hdfilmcehennemi",
       "name": "HDFilmCehennemi",
-      "baseUrl": "https://www.hdfilmcehennemi.nl",
+      "baseUrl": "https://www.hdfilmcehennemi.cx",
+      "domainPattern": "https://www.hdfilmcehennemi.{tld}",
+      "candidateTlds": [
+        "nl",
+        "cx",
+        "sh",
+        "to",
+        "com",
+        "net",
+        "live"
+      ],
       "searchPath": "/?s={query}",
+      "resultSelector": "a[href]",
+      "iframeSelector": "iframe[src], iframe[data-src]",
+      "streamRegex": "",
       "enabled": true
     },
     {
-      "name": "FilmIzleModu",
-      "baseUrl": "https://filmizlemodu.com",
-      "searchPath": "/?s={query}",
+      "id": "filmmodu",
+      "name": "FilmModu",
+      "baseUrl": "https://www.filmmodu17.com",
+      "domainPattern": "https://www.filmmodu{num}.com",
+      "numRange": [
+        16,
+        30
+      ],
+      "searchPath": "/film-ara?term={query}",
+      "resultSelector": "a[href]",
+      "iframeSelector": "iframe[src], iframe[data-src]",
+      "streamRegex": "",
       "enabled": true
     },
     {
+      "id": "dizipal",
       "name": "Dizipal",
-      "baseUrl": "https://dizipal2333.com",
-      "searchPath": "/?s={query}",
+      "baseUrl": "https://dizipal950.com",
+      "domainPattern": "https://dizipal{num}.com",
+      "numRange": [
+        940,
+        999
+      ],
+      "searchPath": "/arama?q={query}",
+      "resultSelector": "a[href]",
+      "iframeSelector": "iframe[src], iframe[data-src]",
+      "streamRegex": "",
       "enabled": true
     }
-  ]
+  ],
+  "lastUpdatedUtc": "2026-12-20T11:53:50Z"
 }

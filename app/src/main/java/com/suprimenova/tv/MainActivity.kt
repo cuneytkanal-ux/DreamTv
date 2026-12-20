@@ -1094,7 +1094,7 @@ fun UnifiedSourceSelectionScreen(
 
         Spacer(Modifier.height(12.dp))
         Text(
-            "Birleşik Kaynaklar (Ücretsiz Web + Nuvio + TorBox + Real-Debrid + NAS Ev Arşivi)",
+            "Birleşik Kaynaklar (Ücretsiz Oto-Web + Nuvio + TorBox + Real-Debrid + NAS Ev Arşivi)",
             color = Color(0xFFA78BFA),
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold

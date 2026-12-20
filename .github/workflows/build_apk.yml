@@ -3,6 +3,8 @@ name: DreamTv v2.0 APK Derle
 on:
   push:
     branches: [ "main" ]
+    paths-ignore:
+      - 'kaynaklar.json'
   workflow_dispatch:
 
 jobs:

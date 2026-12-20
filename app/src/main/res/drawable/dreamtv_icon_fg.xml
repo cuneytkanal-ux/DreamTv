@@ -5,7 +5,6 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Dis Kirmizi-Mor D Harfi -->
     <path
         android:strokeWidth="6.5"
         android:strokeLineCap="round"
@@ -13,19 +12,13 @@
         android:fillColor="#00000000"
         android:pathData="M34,47 V28 H54 C69,28 80,39.5 80,54 C80,68.5 69,80 54,80 H34 V68 C34,60 40,56 47,52">
         <aapt:attr name="android:strokeColor">
-            <gradient
-                android:startX="32"
-                android:startY="28"
-                android:endX="80"
-                android:endY="80"
-                android:type="linear">
+            <gradient android:startX="32" android:startY="28" android:endX="80" android:endY="80" android:type="linear">
                 <item android:offset="0.0" android:color="#FFFF172B" />
                 <item android:offset="0.55" android:color="#FFD91B7A" />
                 <item android:offset="1.0" android:color="#FF7B1FFF" />
             </gradient>
         </aapt:attr>
     </path>
-    <!-- Ic Play Ucgeni -->
     <path
         android:strokeWidth="5.8"
         android:strokeLineCap="round"
@@ -33,12 +26,7 @@
         android:fillColor="#00000000"
         android:pathData="M47,41 L67,54 L47,67 Z">
         <aapt:attr name="android:strokeColor">
-            <gradient
-                android:startX="46"
-                android:startY="40"
-                android:endX="68"
-                android:endY="68"
-                android:type="linear">
+            <gradient android:startX="46" android:startY="40" android:endX="68" android:endY="68" android:type="linear">
                 <item android:offset="0.0" android:color="#FFFF1E32" />
                 <item android:offset="1.0" android:color="#FF7C22FF" />
             </gradient>
