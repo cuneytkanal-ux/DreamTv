@@ -259,6 +259,23 @@ fun ModernCinemaPlayer(
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
+                    if (error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                        error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                        error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
+                        error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED
+                    ) {
+                        val pos = currentPosition.coerceAtLeast(0L)
+                        trackSelectionParameters = trackSelectionParameters
+                            .buildUpon()
+                            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                            .build()
+                        prepare()
+                        seekTo(pos)
+                        playWhenReady = true
+                        toastBanner = "Ses formatı uyumlu moda geçirildi"
+                        return
+                    }
                     if (ioRetryCount < 3) {
                         ioRetryCount += 1
                         val resumePos = currentPosition.coerceAtLeast(0L)
@@ -305,9 +322,8 @@ fun ModernCinemaPlayer(
     var activeStudioHitId by remember(streamUrl) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(imdbId, title) {
-        searchingStudioDubs = true
-        externalStudioHits = extDubFinder.searchExternalTurkishDubs(imdbId, title, mediaType)
         searchingStudioDubs = false
+        externalStudioHits = emptyList()
     }
 
     LaunchedEffect(activeStudioHitId) {
@@ -321,41 +337,17 @@ fun ModernCinemaPlayer(
     // 1. Gömülü TR ses kanalı varsa zorla seçer (DUAL dosyalarda İngilizcede kalmasını önler).
     // 2. Yoksa dışarıdan bulunan Stüdyo TR Dublaj sesini (dublaj_kaynaklari) 4K görüntünün üzerine bağlar.
     // 3. Hiçbir stüdyo dublajı yoksa Yapay Zeka Canlı Türkçe Dublajı otomatik devreye sokar!
-    LaunchedEffect(audioTracks, activeExternalCues, externalStudioHits, searchingStudioDubs, streamUrl) {
-        if (!autoDubEvaluated && !searchingStudioDubs) {
-            delay(900L)
-            refreshTracksFromPlayer(exoPlayer)
-            val embeddedTr = audioTracks.firstOrNull {
-                val c = it.languageCode.lowercase()
-                c == "tr" || c == "tur" || c == "turkish" || it.label.contains("Türkçe", ignoreCase = true)
-            } ?: if ((isKnownTurkishDubStream || title.contains("DUAL", true)) && audioTracks.size >= 2) {
-                // Bazı DUAL riplerde 1. kanal 'en', 2. kanal dil kodu girilmemiş ('und') Türkçe dublajdır!
-                audioTracks.firstOrNull { !it.languageCode.lowercase().startsWith("en") }
-            } else null
-
-            autoDubEvaluated = true
-            activeStudioHitId = null
-            liveDubEnabled = false
+    LaunchedEffect(streamUrl) {
+        autoDubEvaluated = true
+        activeStudioHitId = null
+        liveDubEnabled = false
+        runCatching {
             dubController.detachExternalStudioDub()
             dubController.stopAiDubbingOnly()
-            exoPlayer.volume = 1.0f
-            subtitlesEnabled = true
-
-            if (embeddedTr != null) {
-                runCatching {
-                    val grp = exoPlayer.currentTracks.groups.getOrNull(embeddedTr.groupIndex)
-                    if (grp != null && embeddedTr.trackIndex < grp.length) {
-                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                            .buildUpon()
-                            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-                            .setOverrideForType(TrackSelectionOverride(grp.mediaTrackGroup, embeddedTr.trackIndex))
-                            .build()
-                        refreshTracksFromPlayer(exoPlayer)
-                    }
-                }
-                toastBanner = "Gömülü Türkçe Ses + Altyazı Hazır"
-            }
+            dubController.stopImmediately()
         }
+        exoPlayer.volume = 1.0f
+        subtitlesEnabled = true
     }
 
     BackHandler {
@@ -615,15 +607,15 @@ fun ModernCinemaPlayer(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Default.VolumeUp, contentDescription = null, tint = Color(0xFF22D3EE))
-                        Text("Ses Dili & Hibrit Türkçe Dublaj", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
+                        Text("Ses Dili Seçimi (Dolby / DTS / Çoklu Dil)", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
                     }
                 },
                 text = {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.heightIn(max = 390.dp)) {
                         item {
                             TrackMenuOptionRow(
-                                label = "🎬 Varsayılan Orijinal Ses (Yapay / Harici Dublajı Kapat)",
-                                selected = !liveDubEnabled && activeStudioHitId == null
+                                label = "🎬 Varsayılan Orijinal Akış Sesi (Otomatik)",
+                                selected = audioTracks.none { it.isSelected } || audioTracks.size <= 1
                             ) {
                                 runCatching {
                                     activeStudioHitId = null
@@ -632,194 +624,55 @@ fun ModernCinemaPlayer(
                                     dubController.stopAiDubbingOnly()
                                     dubController.stopImmediately()
                                     exoPlayer.volume = 1.0f
-                                    val origTrack = audioTracks.firstOrNull {
-                                        val c = it.languageCode.lowercase()
-                                        c.startsWith("en") || c == "und" || c.isBlank()
-                                    } ?: audioTracks.firstOrNull()
-                                    if (origTrack != null) {
-                                        val grp = exoPlayer.currentTracks.groups.getOrNull(origTrack.groupIndex)
-                                        if (grp != null && origTrack.trackIndex < grp.length) {
-                                            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                                                .buildUpon()
-                                                .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-                                                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-                                                .setOverrideForType(TrackSelectionOverride(grp.mediaTrackGroup, origTrack.trackIndex))
-                                                .build()
-                                        }
-                                    } else {
-                                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                                            .buildUpon()
-                                            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-                                            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-                                            .build()
-                                    }
+                                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                        .buildUpon()
+                                        .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                                        .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                                        .build()
                                     refreshTracksFromPlayer(exoPlayer)
-                                    toastBanner = "Orijinal Film Sesi Aktif"
+                                    toastBanner = "Varsayılan Orijinal Ses Aktif"
                                 }
                                 showAudioDialog = false
                                 touchInteraction()
                             }
                         }
 
-                        if (audioTracks.isNotEmpty()) {
-                            items(audioTracks, key = { it.id }) { track ->
-                                TrackMenuOptionRow(
-                                    label = track.label,
-                                    selected = track.isSelected && !liveDubEnabled && activeStudioHitId == null
-                                ) {
-                                    runCatching {
-                                        val group = exoPlayer.currentTracks.groups.getOrNull(track.groupIndex)
-                                        if (group != null && track.trackIndex < group.length) {
-                                            activeStudioHitId = null
-                                            liveDubEnabled = false
-                                            dubController.detachExternalStudioDub()
-                                            dubController.stopAiDubbingOnly()
-                                            dubController.stopImmediately()
-                                            exoPlayer.volume = 1.0f
-                                            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                                                .buildUpon()
-                                                .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-                                                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-                                                .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, track.trackIndex))
-                                                .build()
-                                            refreshTracksFromPlayer(exoPlayer)
-                                            toastBanner = "Ses: ${track.label}"
-                                        }
-                                    }
-                                    showAudioDialog = false
-                                    touchInteraction()
-                                }
-                            }
-                        }
-
-                        // Dışarıdan Bulunan Harici Stüdyo Türkçe Dublaj Sesleri (4K Görüntüyü Bozmadan Üzerine Binerek Çalar!)
-                        if (externalStudioHits.isNotEmpty()) {
-                            item {
-                                HorizontalDivider(color = Color(0xFF26334D), modifier = Modifier.padding(vertical = 4.dp))
-                                Text(
-                                    text = "🇹🇷 Dışarıdan Eşleşen Stüdyo Türkçe Dublaj Sesleri (${externalStudioHits.size})",
-                                    color = Color(0xFF34D399),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                            }
-                            items(externalStudioHits, key = { it.id }) { hit ->
-                                TrackMenuOptionRow(
-                                    label = hit.label,
-                                    selected = activeStudioHitId == hit.id
-                                ) {
-                                    activeStudioHitId = hit.id
-                                    liveDubEnabled = false
-                                    dubController.attachExternalStudioDub(hit)
-                                    toastBanner = "🇹🇷 ${hit.label} 4K görüntünün üzerine bağlandı!"
-                                    showAudioDialog = false
-                                    touchInteraction()
-                                }
-                            }
-                            if (activeStudioHitId != null) {
-                                item {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Box(modifier = Modifier.weight(1f)) {
-                                            TrackMenuOptionRow("Dublaj -250ms", false) {
-                                                dubController.studioAudioDelayMs -= 250L
-                                                dubController.syncExternalStudioDubTick()
-                                                toastBanner = "Dublaj Senkronu: ${dubController.studioAudioDelayMs}ms"
-                                            }
-                                        }
-                                        Box(modifier = Modifier.weight(1f)) {
-                                            TrackMenuOptionRow("Dublaj +250ms", false) {
-                                                dubController.studioAudioDelayMs += 250L
-                                                dubController.syncExternalStudioDubTick()
-                                                toastBanner = "Dublaj Senkronu: ${dubController.studioAudioDelayMs}ms"
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Eklentilerde Bulunan Hazır Türkçe Dublajlı Alternatif Akışlar
-                        if (alternativeTrDubStreams.isNotEmpty()) {
-                            item {
-                                HorizontalDivider(color = Color(0xFF26334D), modifier = Modifier.padding(vertical = 4.dp))
-                                Text(
-                                    text = "🇹🇷 Alternatif Türkçe Dublajlı Video Akışları (${alternativeTrDubStreams.size})",
-                                    color = Color(0xFF22D3EE),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                            }
-                            items(alternativeTrDubStreams.take(4)) { trSrc ->
-                                TrackMenuOptionRow(
-                                    label = "🇹🇷 ${trSrc.title}",
-                                    selected = false
-                                ) {
-                                    val savedPos = exoPlayer.currentPosition.coerceAtLeast(0L)
-                                    showAudioDialog = false
+                        items(audioTracks, key = { it.id }) { track ->
+                            TrackMenuOptionRow(
+                                label = track.label,
+                                selected = track.isSelected
+                            ) {
+                                runCatching {
                                     activeStudioHitId = null
                                     liveDubEnabled = false
                                     dubController.detachExternalStudioDub()
                                     dubController.stopAiDubbingOnly()
-                                    toastBanner = "⏳ Hazır Türkçe Dublaj akışına geçiliyor..."
-                                    onSwitchToTrDubSource(trSrc, savedPos)
-                                }
-                            }
-                        }
-
-                        // Yapay Zeka Canlı Türkçe Dublaj + Seslendirmen Seçimi
-                        item {
-                            HorizontalDivider(color = Color(0xFF26334D), modifier = Modifier.padding(vertical = 4.dp))
-                            TrackMenuOptionRow(
-                                label = "🤖 Yapay Zeka Canlı Türkçe Dublaj (Otomatik Çeviri + Seslendirme)",
-                                selected = liveDubEnabled
-                            ) {
-                                activeStudioHitId = null
-                                dubController.detachExternalStudioDub()
-                                liveDubEnabled = !liveDubEnabled
-                                if (!liveDubEnabled) {
-                                    dubController.stopAiDubbingOnly()
                                     dubController.stopImmediately()
                                     exoPlayer.volume = 1.0f
-                                } else if (activeExternalCues.isEmpty()) {
-                                    toastBanner = "⏳ Altyazı indiriliyor, birkaç saniye içinde AI Türkçe Dublaj başlayacak..."
-                                } else {
-                                    toastBanner = "🤖 AI Canlı Türkçe Dublaj Açıldı!"
+
+                                    val currentGroups = exoPlayer.currentTracks.groups
+                                    val targetGroup = currentGroups.getOrNull(track.groupIndex)
+                                    if (targetGroup != null &&
+                                        targetGroup.type == C.TRACK_TYPE_AUDIO &&
+                                        track.trackIndex < targetGroup.length &&
+                                        targetGroup.isTrackSupported(track.trackIndex)
+                                    ) {
+                                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                            .buildUpon()
+                                            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                                            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                                            .setOverrideForType(
+                                                TrackSelectionOverride(targetGroup.mediaTrackGroup, listOf(track.trackIndex))
+                                            )
+                                            .build()
+                                        refreshTracksFromPlayer(exoPlayer)
+                                        toastBanner = "Ses Dili: ${track.label}"
+                                    } else {
+                                        toastBanner = "Bu ses kanalı cihaz tarafından desteklenmiyor, mevcut ses korundu."
+                                    }
                                 }
                                 showAudioDialog = false
                                 touchInteraction()
-                            }
-                        }
-
-                        item {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Box(modifier = Modifier.weight(1f)) {
-                                    TrackMenuOptionRow(
-                                        label = "🎙 Erkek (Ahmet)",
-                                        selected = selectedVoicePref != "FEMALE"
-                                    ) {
-                                        activeStudioHitId = null
-                                        dubController.detachExternalStudioDub()
-                                        selectedVoicePref = "MALE"
-                                        dubController.applyVoicePreference("MALE")
-                                        onSaveDubVoicePref("MALE")
-                                        liveDubEnabled = true
-                                        toastBanner = "🎙 AI Seslendirmen: Ahmet (Erkek Neural)"
-                                    }
-                                }
-                                Box(modifier = Modifier.weight(1f)) {
-                                    TrackMenuOptionRow(
-                                        label = "🎙 Kadın (Emel)",
-                                        selected = selectedVoicePref == "FEMALE"
-                                    ) {
-                                        activeStudioHitId = null
-                                        dubController.detachExternalStudioDub()
-                                        selectedVoicePref = "FEMALE"
-                                        dubController.applyVoicePreference("FEMALE")
-                                        onSaveDubVoicePref("FEMALE")
-                                        liveDubEnabled = true
-                                        toastBanner = "🎙 AI Seslendirmen: Emel (Kadın Neural)"
-                                    }
-                                }
                             }
                         }
                     }

@@ -97,6 +97,8 @@ fun createNovaExoPlayer(
     // Donanım çözücü zorlanırsa (HEVC 10-bit / TrueHD / DTS) çökmeden ve takılmadan yedek çözücüye geç
     val renderersFactory = DefaultRenderersFactory(context)
         .setEnableDecoderFallback(true)
+        .setEnableAudioFloatOutput(false)
+        .setEnableAudioTrackPlaybackParams(false)
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
 
     // TV Box RAM taşmasını (kapanmaları) önleyen 44 MB tavanlı akıcı önbellek kontrolü

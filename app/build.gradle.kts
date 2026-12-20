@@ -12,8 +12,8 @@ android {
         applicationId = "com.dreamtv.cinema"
         minSdk = 24
         targetSdk = 34
-        versionCode = 26
-        versionName = "2.0.6-CinemaPro"
+        versionCode = 30
+        versionName = "2.1.0-Final"
         buildConfigField("String", "DEFAULT_TMDB_KEY", "\"4ef0d7355d9ffb5151e987764708ce96\"")
         buildConfigField("String", "KAYNAKLAR_JSON_URL", "\"https://raw.githubusercontent.com/cuneytkanal-ux/DreamTv/main/kaynaklar.json\"")
     }
@@ -47,6 +47,7 @@ android {
     }
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -75,6 +76,8 @@ android {
 }
 
 dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
+
     val composeBom = platform("androidx.compose:compose-bom:2024.06.00")
     implementation(composeBom)
     implementation("androidx.core:core-ktx:1.13.1")
@@ -94,6 +97,8 @@ dependencies {
     implementation("androidx.media3:media3-datasource-okhttp:$media3Version")
     implementation("androidx.media3:media3-ui:$media3Version")
     implementation("androidx.media3:media3-session:$media3Version")
+    // Dolby Digital Plus (EAC3), AC3, DTS, TrueHD yazilimsal ses cozucu (Mi Box & Android TV sessizlik ve dil degistirme cokmesini onler!)
+    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.3.1+2")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")

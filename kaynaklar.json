@@ -2,82 +2,9 @@
   "version": 6,
   "autoUpdated": true,
   "freeStremioHttpAddons": [
-    "https://webstreamr.hayd.uk/manifest.json",
-    "https://autostream.strem.io/manifest.json",
-    "https://stremify.hayd.uk/manifest.json"
+    "https://publicdomainmovies.strem.io/manifest.json",
+    "https://stremify.hayd.uk/manifest.json",
+    "https://nuviostreams.hayd.uk/manifest.json"
   ],
-  "fallbackPattern": "(?:https?:\\\\?/\\\\?/[^\"'\\s<>\\\\]+?\\.(?:m3u8|mp4)(?:\\?[^\"'\\s<>\\\\]*)?|\"file\"\\s*:\\s*\"(https?:[^\"]+)\"|\"src\"\\s*:\\s*\"(https?:[^\"]+\\.(?:m3u8|mp4)[^\"]*)\")",
-  "providers": [
-    {
-      "id": "hdfilmcehennemi",
-      "name": "HDFilmCehennemi",
-      "baseUrl": "https://www.hdfilmcehennemi.cx",
-      "domainPattern": "https://www.hdfilmcehennemi.{tld}",
-      "candidateTlds": [
-        "nl",
-        "cx",
-        "sh",
-        "to",
-        "com",
-        "net",
-        "live",
-        "de"
-      ],
-      "searchPath": "/?s={query}",
-      "resultSelector": "a[href]",
-      "iframeSelector": "iframe[src], iframe[data-src]",
-      "streamRegex": "",
-      "enabled": true
-    },
-    {
-      "id": "filmmodu",
-      "name": "FilmModu",
-      "baseUrl": "https://www.filmmodu18.com",
-      "domainPattern": "https://www.filmmodu{num}.com",
-      "numRange": [
-        17,
-        35
-      ],
-      "searchPath": "/film-ara?term={query}",
-      "resultSelector": "a[href]",
-      "iframeSelector": "iframe[src], iframe[data-src]",
-      "streamRegex": "",
-      "enabled": true
-    },
-    {
-      "id": "fullhdfilmizlesene",
-      "name": "FullHDFilmİzlesene",
-      "baseUrl": "https://www.fullhdfilmizlesene.de",
-      "domainPattern": "https://www.fullhdfilmizlesene.{tld}",
-      "candidateTlds": [
-        "de",
-        "pw",
-        "so",
-        "net",
-        "com",
-        "org"
-      ],
-      "searchPath": "/arama/{query}",
-      "resultSelector": "a[href]",
-      "iframeSelector": "iframe[src], iframe[data-src]",
-      "streamRegex": "",
-      "enabled": true
-    },
-    {
-      "id": "dizipal",
-      "name": "Dizipal",
-      "baseUrl": "https://dizipal954.com",
-      "domainPattern": "https://dizipal{num}.com",
-      "numRange": [
-        950,
-        1020
-      ],
-      "searchPath": "/arama?q={query}",
-      "resultSelector": "a[href]",
-      "iframeSelector": "iframe[src], iframe[data-src]",
-      "streamRegex": "",
-      "enabled": true
-    }
-  ],
-  "lastUpdatedUtc": "2026-12-20T12:18:34Z"
+  "directStreams": []
 }
