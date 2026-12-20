@@ -70,15 +70,17 @@ class ExternalTurkishDubFinder {
 
         val hits = mutableListOf<ExternalDubAudioHit>()
         coroutineScope {
-            val jobs = providers.mapNotNull { el ->
-                val pObj = el.jsonObject
-                val enabled = pObj["enabled"]?.jsonPrimitive?.booleanOrNull ?: true
-                if (!enabled) return@mapNotNull null
-                async {
+            val activeObjs = providers.map { it.jsonObject }.filter { pObj ->
+                pObj["enabled"]?.jsonPrimitive?.booleanOrNull ?: true
+            }
+            val jobs = activeObjs.map { pObj ->
+                async<List<ExternalDubAudioHit>> {
                     runCatching { runProvider(pObj, isMovie, baseVars) }.getOrDefault(emptyList())
                 }
             }
-            jobs.forEach { hits.addAll(it.await()) }
+            for (job in jobs) {
+                hits.addAll(job.await())
+            }
         }
 
         hits.distinctBy { it.url }
