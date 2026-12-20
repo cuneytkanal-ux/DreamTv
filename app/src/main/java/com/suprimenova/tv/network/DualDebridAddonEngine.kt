@@ -437,8 +437,7 @@ class DualDebridAddonEngine {
                                 val obj = el.jsonObject
                                 val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: "Debrid"
                                 val title = (obj["title"]?.jsonPrimitive?.contentOrNull
-                                    ?: obj["description"]?.jsonPrimitive?.contentOrNull ?: name).replace("\n", " • ").replace("
-", " • ")
+                                    ?: obj["description"]?.jsonPrimitive?.contentOrNull ?: name).replace("\n", " • ")
                                 val direct = obj["url"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
                                 val hash = obj["infoHash"]?.jsonPrimitive?.contentOrNull?.lowercase()?.trim().orEmpty()
                                 val fileIdx = obj["fileIdx"]?.jsonPrimitive?.intOrNull ?: -1
