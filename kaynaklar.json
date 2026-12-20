@@ -1,42 +1,42 @@
 {
-  "version": 9,
+  "version": 10,
   "autoUpdated": true,
   "embedProviders": [
     {
-      "name": "MultiEmbed SuperStream HD",
-      "movieUrl": "https://multiembed.mov/?video_id={imdb}",
-      "seriesUrl": "https://multiembed.mov/?video_id={imdb}&s={s}&e={e}",
-      "referer": "https://multiembed.mov/"
+      "name": "VidSrc XYZ Global HD",
+      "movieUrl": "https://vidsrc.xyz/embed/movie/{imdb}",
+      "seriesUrl": "https://vidsrc.xyz/embed/tv/{imdb}/{s}/{e}",
+      "referer": "https://vidsrc.xyz/"
     },
     {
       "name": "VidLink Pro 1080p",
-      "movieUrl": "https://vidlink.pro/movie/{tmdb}",
-      "seriesUrl": "https://vidlink.pro/tv/{tmdb}/{s}/{e}",
+      "movieUrl": "https://vidlink.pro/movie/{tmdb}?autoplay=true",
+      "seriesUrl": "https://vidlink.pro/tv/{tmdb}/{s}/{e}?autoplay=true",
       "referer": "https://vidlink.pro/"
     },
     {
-      "name": "AutoEmbed Multi-Server HD",
+      "name": "SuperEmbed MultiServer HD",
+      "movieUrl": "https://multiembed.mov/directstream.php?video_id={imdb}",
+      "seriesUrl": "https://multiembed.mov/directstream.php?video_id={imdb}&s={s}&e={e}",
+      "referer": "https://multiembed.mov/"
+    },
+    {
+      "name": "AutoEmbed Fast HLS",
       "movieUrl": "https://player.autoembed.cc/embed/movie/{imdb}",
       "seriesUrl": "https://player.autoembed.cc/embed/tv/{imdb}/{s}/{e}",
       "referer": "https://player.autoembed.cc/"
     },
     {
-      "name": "2Embed Global Cinema",
+      "name": "MoviesAPI Cinema 1080p",
+      "movieUrl": "https://moviesapi.club/movie/{imdb}",
+      "seriesUrl": "https://moviesapi.club/tv/{imdb}-{s}-{e}",
+      "referer": "https://moviesapi.club/"
+    },
+    {
+      "name": "2Embed Global",
       "movieUrl": "https://www.2embed.cc/embed/{imdb}",
       "seriesUrl": "https://www.2embed.cc/embedtv/{imdb}&s={s}&e={e}",
       "referer": "https://www.2embed.cc/"
-    },
-    {
-      "name": "VidSrc ICU 1080p",
-      "movieUrl": "https://vidsrc.icu/embed/movie/{imdb}",
-      "seriesUrl": "https://vidsrc.icu/embed/tv/{imdb}/{s}/{e}",
-      "referer": "https://vidsrc.icu/"
-    },
-    {
-      "name": "VidSrc CC HLS",
-      "movieUrl": "https://vidsrc.cc/v2/embed/movie/{imdb}",
-      "seriesUrl": "https://vidsrc.cc/v2/embed/tv/{imdb}/{s}/{e}",
-      "referer": "https://vidsrc.cc/"
     }
   ],
   "freeStremioHttpAddons": [

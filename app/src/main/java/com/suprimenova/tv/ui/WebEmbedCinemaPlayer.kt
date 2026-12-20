@@ -1,9 +1,11 @@
 package com.suprimenova.tv.ui
 
 import android.annotation.SuppressLint
+import android.net.http.SslError
 import android.view.KeyEvent
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -44,41 +46,48 @@ fun WebEmbedCinemaPlayer(
     val desktopUa =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
 
-    val adKeywords = remember {
+    val adDomains = remember {
         listOf(
-            "doubleclick", "googlesyndication", "popads", "adsterra", "exoclick",
-            "propellerads", "histats", "yandex", "analytics", "aclib", "popcash",
-            "onclick", "bet", "casino", "tracker", "banner"
+            "doubleclick.net", "googlesyndication.com", "popads.net", "adsterra",
+            "exoclick.com", "propellerads", "histats.com", "popcash.net",
+            "aclib", "juicyads", "clickadu", "trafficjunky"
         )
     }
 
-    var pageLoaded by remember(embedUrl) { mutableStateOf(false) }
+    var pageReady by remember(embedUrl) { mutableStateOf(false) }
+    var loadProgress by remember(embedUrl) { mutableIntStateOf(10) }
     var upgraded by remember(embedUrl) { mutableStateOf(false) }
     var showOverlay by remember { mutableStateOf(true) }
-    var countdownSec by remember(embedUrl) { mutableStateOf(15) }
     var webViewInstance by remember { mutableStateOf<WebView?>(null) }
 
     BackHandler {
-        webViewInstance?.stopLoading()
-        webViewInstance?.destroy()
+        runCatching {
+            webViewInstance?.stopLoading()
+            webViewInstance?.loadUrl("about:blank")
+            webViewInstance?.destroy()
+        }
         onExit()
     }
 
     LaunchedEffect(showOverlay, embedUrl) {
         if (showOverlay) {
-            delay(5000L)
+            delay(5500L)
             showOverlay = false
         }
     }
 
+    // Sayfa 3.5 saniye sonra bile onPageFinished tetiklemezse siyah perdeyi zorla kaldır ki arkadaki oynatıcı görünsün;
+    // 16 saniye sonunda ilerleme hala %25 altındaysa (DNS engeli / ölü sunucu) otomatik sıradaki kaynağa geç!
     LaunchedEffect(embedUrl) {
-        countdownSec = 15
-        while (countdownSec > 0 && !pageLoaded && !upgraded) {
-            delay(1000L)
-            countdownSec -= 1
+        delay(3500L)
+        if (loadProgress >= 30) {
+            pageReady = true
         }
-        if (!pageLoaded && !upgraded && hasNextSource) {
+        delay(12500L)
+        if (!pageReady && !upgraded && loadProgress < 30 && hasNextSource) {
             onSwitchNextSource()
+        } else {
+            pageReady = true
         }
     }
 
@@ -105,14 +114,25 @@ fun WebEmbedCinemaPlayer(
                     settings.apply {
                         javaScriptEnabled = true
                         domStorageEnabled = true
+                        databaseEnabled = true
                         mediaPlaybackRequiresUserGesture = false
                         mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                         userAgentString = desktopUa
+                        useWideViewPort = true
+                        loadWithOverviewMode = true
                         setSupportMultipleWindows(true)
                         javaScriptCanOpenWindowsAutomatically = false
                     }
 
                     webChromeClient = object : WebChromeClient() {
+                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                            loadProgress = newProgress
+                            if (newProgress >= 45) {
+                                pageReady = true
+                            }
+                        }
+
+                        // Yeni pencerede açılan pop-up reklamları yut
                         override fun onCreateWindow(
                             view: WebView?,
                             isDialog: Boolean,
@@ -128,14 +148,19 @@ fun WebEmbedCinemaPlayer(
                         ): Boolean {
                             val target = request?.url?.toString().orEmpty()
                             val low = target.lowercase()
-                            if (adKeywords.any { low.contains(it) }) return true
-                            if (request?.isForMainFrame == true && pageLoaded) {
-                                val sameHost = runCatching {
-                                    android.net.Uri.parse(target).host == android.net.Uri.parse(embedUrl).host
-                                }.getOrDefault(false)
-                                if (!sameHost) return true
-                            }
+                            if (!low.startsWith("http")) return true
+                            // Sadece gerçek reklam domainlerini engelle; video CDN / iframe yönlendirmelerine İZİN VER!
+                            if (adDomains.any { low.contains(it) }) return true
                             return false
+                        }
+
+                        @SuppressLint("WebViewClientOnReceivedSslError")
+                        override fun onReceivedSslError(
+                            view: WebView?,
+                            handler: SslErrorHandler?,
+                            error: SslError?
+                        ) {
+                            handler?.proceed()
                         }
 
                         override fun shouldInterceptRequest(
@@ -146,7 +171,7 @@ fun WebEmbedCinemaPlayer(
                             if (reqUrl.isBlank()) return null
                             val low = reqUrl.lowercase()
 
-                            if (adKeywords.any { low.contains(it) }) {
+                            if (adDomains.any { low.contains(it) }) {
                                 return WebResourceResponse(
                                     "text/plain",
                                     "UTF-8",
@@ -154,15 +179,16 @@ fun WebEmbedCinemaPlayer(
                                 )
                             }
 
-                            val isDirectStream = (low.contains(".m3u8") || low.contains(".mp4") || low.contains("/master.txt")) &&
-                                !low.contains(".vtt") && !low.contains(".srt") && !low.endsWith(".js") && !low.endsWith(".ts")
+                            // Doğrudan temiz .m3u8 veya .mp4 yakalanırsa Türkçe altyazılı ExoPlayer'a yükselt
+                            val isDirectHlsOrMp4 = (low.contains(".m3u8") || low.contains(".mp4")) &&
+                                !low.contains(".vtt") && !low.contains(".srt") &&
+                                !low.endsWith(".js") && !low.endsWith(".ts") && !low.contains("ad")
 
-                            if (!upgraded && isDirectStream) {
+                            if (!upgraded && isDirectHlsOrMp4) {
                                 upgraded = true
                                 val hdrs = mutableMapOf(
                                     "User-Agent" to desktopUa,
-                                    "Referer" to refererUrl,
-                                    "Origin" to refererUrl.trimEnd('/')
+                                    "Referer" to (view?.url ?: refererUrl)
                                 )
                                 request?.requestHeaders?.forEach { (k, v) ->
                                     if (!k.equals("Range", true) && !k.equals("X-Requested-With", true) && v.isNotBlank()) {
@@ -184,9 +210,10 @@ fun WebEmbedCinemaPlayer(
 
                         override fun onPageFinished(view: WebView?, url: String?) {
                             super.onPageFinished(view, url)
-                            pageLoaded = true
+                            pageReady = true
+                            // Otomatik oynatmayı tetikle
                             view?.evaluateJavascript(
-                                "(function(){try{document.body.style.backgroundColor='#000';document.body.style.margin='0';var b=document.querySelectorAll('button,.play,.vjs-big-play-button,.jw-icon-display,[aria-label*=\"Play\"]');for(var i=0;i<b.length;i++){b[i].click();}var v=document.querySelectorAll('video');for(var j=0;j<v.length;j++){v[j].style.width='100vw';v[j].style.height='100vh';v[j].play();}}catch(e){}})();",
+                                "(function(){try{document.body.style.backgroundColor='#000';document.body.style.margin='0';var b=document.querySelectorAll('button,.play,.vjs-big-play-button,.jw-icon-display,#play,[aria-label*=\"Play\"]');for(var i=0;i<b.length;i++){b[i].click();}var v=document.querySelectorAll('video');for(var j=0;j<v.length;j++){v[j].play();}}catch(e){}})();",
                                 null
                             )
                         }
@@ -201,7 +228,7 @@ fun WebEmbedCinemaPlayer(
                                 }
                                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
                                     (v as? WebView)?.evaluateJavascript(
-                                        "(function(){var v=document.querySelector('video');if(v){if(v.paused)v.play();else v.pause();}else{var b=document.querySelector('button,.play,.jw-icon-display');if(b)b.click();}})();",
+                                        "(function(){var v=document.querySelector('video');if(v){if(v.paused)v.play();else v.pause();}else{var b=document.querySelector('button,.play,.vjs-big-play-button,.jw-icon-display');if(b)b.click();}})();",
                                         null
                                     )
                                     showOverlay = true
@@ -227,32 +254,33 @@ fun WebEmbedCinemaPlayer(
                     }
 
                     webViewInstance = this
-                    loadUrl(embedUrl, mapOf("Referer" to refererUrl, "X-Requested-With" to ""))
-                }
-            },
-            update = { wv ->
-                if (wv.url != embedUrl && !pageLoaded) {
-                    wv.loadUrl(embedUrl, mapOf("Referer" to refererUrl, "X-Requested-With" to ""))
+                    requestFocus()
+                    loadUrl(embedUrl, mapOf("Referer" to refererUrl))
                 }
             }
         )
 
-        if (!pageLoaded) {
+        if (!pageReady) {
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xE6060814)),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .background(Color(0xD9060814))
+                    .padding(horizontal = 24.dp, vertical = 14.dp)
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        "Ücretsiz akış bağlanıyor... ($countdownSec sn) • Açılmazsa otomatik sıradaki kaynağa geçer",
+                        "⏳ $title bağlanıyor (%$loadProgress)...",
                         color = Color(0xFFFBBF24),
-                        fontSize = 15.sp
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                     if (hasNextSource) {
-                        EmbedTopButton("⏭ Sıradaki Kaynağa Geç") { onSwitchNextSource() }
+                        EmbedTopButton("⏭ Sıradaki Kaynak") { onSwitchNextSource() }
                     }
                 }
             }
@@ -262,22 +290,25 @@ fun WebEmbedCinemaPlayer(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .align(Alignment.TopCenter)
                     .background(Color(0xCC0B0F1F))
-                    .padding(horizontal = 24.dp, vertical = 14.dp),
+                    .padding(horizontal = 24.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1)
-                    Text("OK: Oynat/Duraklat • Sağ/Sol: ±15 sn • Yukarı: Barı Göster/Gizle", color = Color(0xFF94A3B8), fontSize = 12.sp)
+                    Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1)
+                    Text("OK: Başlat/Duraklat • Sağ/Sol: ±15 sn • Yukarı: Barı Aç/Kapat", color = Color(0xFF94A3B8), fontSize = 12.sp)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (hasNextSource) {
                         EmbedTopButton("⏭ Başka Kaynak") { onSwitchNextSource() }
                     }
                     EmbedTopButton("✕ Kapat") {
-                        webViewInstance?.stopLoading()
-                        webViewInstance?.destroy()
+                        runCatching {
+                            webViewInstance?.stopLoading()
+                            webViewInstance?.destroy()
+                        }
                         onExit()
                     }
                 }

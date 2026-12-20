@@ -100,7 +100,7 @@ fun createNovaExoPlayer(
         .setEnableDecoderFallback(true)
         .setEnableAudioFloatOutput(false)
         .setEnableAudioTrackPlaybackParams(false)
-        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
 
     // TV Box RAM taşmasını (kapanmaları) önleyen 44 MB tavanlı akıcı önbellek kontrolü
     val loadControl = DefaultLoadControl.Builder()

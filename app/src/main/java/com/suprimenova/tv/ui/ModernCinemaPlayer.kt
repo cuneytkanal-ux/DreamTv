@@ -534,6 +534,7 @@ fun ModernCinemaPlayer(
                     player = exoPlayer
                     useController = false
                     keepScreenOn = true
+                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                 }
             },
             modifier = Modifier.fillMaxSize()
