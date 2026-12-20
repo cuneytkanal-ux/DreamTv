@@ -462,8 +462,7 @@ class DualDebridAddonEngine {
                                     val remuxSuffix = if (heavyPenalty > 0) " • REMUX" else ""
                                     immediateStreams.add(
                                         StreamSource(
-                                            title = "${name.replace("
-", " ")} • $title",
+                                            title = "${name.replace("\n", " ")} • $title",
                                             url = direct,
                                             badge = "$baseBadge$remuxSuffix$dubSuffix",
                                             priority = (basePrio + heavyPenalty + trBonus).coerceAtLeast(1),
@@ -504,8 +503,7 @@ class DualDebridAddonEngine {
                         val isInstant = cand.hash in cachedSet
                         extra.add(
                             StreamSource(
-                                title = "${cand.name.replace("
-", " ")} • ${cand.desc}",
+                                title = "${cand.name.replace("\n", " ")} • ${cand.desc}",
                                 url = "torbox://${cand.hash}:${cand.fileIdx}",
                                 badge = (if (isInstant) "TORBOX ⚡" else "TORBOX") + dubSuffix,
                                 priority = if (isInstant) 6 else 22,
@@ -515,8 +513,7 @@ class DualDebridAddonEngine {
                     } else if (rdKey.isNotBlank()) {
                         extra.add(
                             StreamSource(
-                                title = "${cand.name.replace("
-", " ")} • ${cand.desc}",
+                                title = "${cand.name.replace("\n", " ")} • ${cand.desc}",
                                 url = "rd://${cand.hash}:${cand.fileIdx}",
                                 badge = "RD+$dubSuffix",
                                 priority = 10,
