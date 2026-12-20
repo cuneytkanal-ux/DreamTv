@@ -1,17 +1,23 @@
 {
-  "version": 1,
+  "version": 2,
   "providers": [
     {
-      "name": "Kaynak 1 (TR)",
-      "baseUrl": "https://example-tr-source-1.com",
+      "name": "HDFilmCehennemi",
+      "baseUrl": "https://www.hdfilmcehennemi.nl",
       "searchPath": "/?s={query}",
-      "enabled": false
+      "enabled": true
     },
     {
-      "name": "Kaynak 2 (TR)",
-      "baseUrl": "https://example-tr-source-2.com",
-      "searchPath": "/arama/{query}",
-      "enabled": false
+      "name": "FilmIzleModu",
+      "baseUrl": "https://filmizlemodu.com",
+      "searchPath": "/?s={query}",
+      "enabled": true
+    },
+    {
+      "name": "Dizipal",
+      "baseUrl": "https://dizipal2333.com",
+      "searchPath": "/?s={query}",
+      "enabled": true
     }
   ]
 }
