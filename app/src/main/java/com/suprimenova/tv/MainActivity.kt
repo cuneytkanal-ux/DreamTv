@@ -72,6 +72,7 @@ import com.suprimenova.tv.remote.SuprimeNovaQrPortal
 import com.suprimenova.tv.ui.AddonsAndPluginsScreen
 import com.suprimenova.tv.ui.IptvThreeColumnScreen
 import com.suprimenova.tv.ui.ModernCinemaPlayer
+import com.suprimenova.tv.ui.WebEmbedCinemaPlayer
 import com.suprimenova.tv.ui.NasDiscoveryScreen
 import kotlinx.coroutines.launch
 
@@ -200,7 +201,9 @@ data class ActivePlaybackSession(
     val mediaType: String,
     val headers: Map<String, String> = emptyMap(),
     val isKnownTurkishDub: Boolean = false,
-    val resumePositionMs: Long = 0L
+    val resumePositionMs: Long = 0L,
+    val fallbackQueue: List<StreamSource> = emptyList(),
+    val currentQueueIndex: Int = 0
 )
 
 @Composable
@@ -421,7 +424,75 @@ fun SuprimeNovaTvRoot(
         val altTrDubSources = remember(itemStreams, sess.streamUrl) {
             itemStreams.filter { it.isTurkishDub && it.url != sess.streamUrl }
         }
-        ModernCinemaPlayer(
+        val hasNextInQueue = sess.currentQueueIndex + 1 < sess.fallbackQueue.size
+
+        fun trySwitchNextInSession(reason: String) {
+            val nextIndex = sess.currentQueueIndex + 1
+            if (nextIndex >= sess.fallbackQueue.size) {
+                activeSession = null
+                resolvingStreamMsg = "⚠ $reason"
+                return
+            }
+            scope.launch {
+                var switched = false
+                for (idx in nextIndex until sess.fallbackQueue.size) {
+                    val nextCand = sess.fallbackQueue[idx]
+                    val baseTitle = sess.title.substringBefore("•").trim()
+                    if (nextCand.url.startsWith("embed://")) {
+                        activeSession = sess.copy(
+                            streamUrl = nextCand.url,
+                            title = "$baseTitle • ${nextCand.badge}",
+                            headers = nextCand.headers,
+                            isKnownTurkishDub = nextCand.isTurkishDub,
+                            currentQueueIndex = idx
+                        )
+                        switched = true
+                        break
+                    } else {
+                        val (resUrl, _) = debridEngine.resolveStreamUrlOnDemand(nextCand, vault)
+                        if (!resUrl.isNullOrBlank()) {
+                            activeSession = sess.copy(
+                                streamUrl = resUrl,
+                                title = "$baseTitle • ${nextCand.badge}",
+                                headers = nextCand.headers,
+                                isKnownTurkishDub = nextCand.isTurkishDub,
+                                currentQueueIndex = idx
+                            )
+                            switched = true
+                            break
+                        }
+                    }
+                }
+                if (!switched) {
+                    activeSession = null
+                    resolvingStreamMsg = "⚠ Yedek kaynaklar da yanıt vermedi ($reason)"
+                }
+            }
+        }
+
+        if (sess.streamUrl.startsWith("embed://")) {
+            val realEmbedPage = sess.streamUrl.removePrefix("embed://")
+            val ref = sess.headers["Referer"] ?: "https://google.com/"
+            WebEmbedCinemaPlayer(
+                embedUrl = realEmbedPage,
+                refererUrl = ref,
+                title = sess.title,
+                hasNextSource = hasNextInQueue,
+                onUpgradeToExoPlayer = { directM3u8, capturedHeaders ->
+                    activeSession = sess.copy(
+                        streamUrl = directM3u8,
+                        headers = capturedHeaders
+                    )
+                },
+                onSwitchNextSource = {
+                    trySwitchNextInSession("Ücretsiz sunucu yanıt vermedi")
+                },
+                onExit = {
+                    activeSession = null
+                }
+            )
+        } else {
+            ModernCinemaPlayer(
             streamUrl = sess.streamUrl,
             title = sess.title,
             imdbId = sess.imdbId,
@@ -452,7 +523,7 @@ fun SuprimeNovaTvRoot(
             createPlayer = { hdrs -> createNovaExoPlayer(context, hdrs) },
             onBack = { activeSession = null }
         )
-        return
+        }
     }
 
     if (currentTab == NovaTab.LIVE_TV && selectedItem == null) {
@@ -627,21 +698,60 @@ fun SuprimeNovaTvRoot(
                         resolvingMsg = resolvingStreamMsg,
                         onSelectSource = { src ->
                             scope.launch {
-                                resolvingStreamMsg = "⏳ ${src.badge} akışı hazırlanıyor..."
-                                val (resolvedUrl, errMsg) = debridEngine.resolveStreamUrlOnDemand(src, vault)
-                                if (!resolvedUrl.isNullOrBlank()) {
-                                    resolvingStreamMsg = null
-                                    musicController?.pause()
-                                    activeSession = ActivePlaybackSession(
-                                        streamUrl = resolvedUrl,
-                                        title = "${selectedItem!!.title} • ${src.badge}",
-                                        imdbId = selectedItem!!.imdbId,
-                                        mediaType = selectedItem!!.type,
-                                        headers = src.headers,
-                                        isKnownTurkishDub = src.isTurkishDub
-                                    )
-                                } else {
-                                    resolvingStreamMsg = "⚠ ${errMsg ?: "Akış açılamadı, başka bir kaynak deneyin."}"
+                                val sameCategoryPool = itemStreams.filter {
+                                    val srcIsFree = src.url.startsWith("embed://") || src.badge.contains("ÜCRETSİZ", true) || src.badge.contains("YEREL", true)
+                                    val candIsFree = it.url.startsWith("embed://") || it.badge.contains("ÜCRETSİZ", true) || it.badge.contains("YEREL", true)
+                                    srcIsFree == candIsFree
+                                }.ifEmpty { itemStreams }
+
+                                val startIdx = sameCategoryPool.indexOfFirst { it.url == src.url }.coerceAtLeast(0)
+                                val orderedQueue = sameCategoryPool.drop(startIdx) + sameCategoryPool.take(startIdx)
+
+                                var launched = false
+                                for ((qIdx, candidate) in orderedQueue.withIndex()) {
+                                    if (qIdx > 0) {
+                                        resolvingStreamMsg = "⚠ Önceki kaynak açılmadı -> ${candidate.badge} ile devam ediliyor..."
+                                    } else {
+                                        resolvingStreamMsg = "⏳ ${candidate.badge} akışı hazırlanıyor..."
+                                    }
+
+                                    if (candidate.url.startsWith("embed://")) {
+                                        resolvingStreamMsg = null
+                                        musicController?.pause()
+                                        activeSession = ActivePlaybackSession(
+                                            streamUrl = candidate.url,
+                                            title = "${selectedItem!!.title} • ${candidate.badge}",
+                                            imdbId = selectedItem!!.imdbId,
+                                            mediaType = selectedItem!!.type,
+                                            headers = candidate.headers,
+                                            isKnownTurkishDub = candidate.isTurkishDub,
+                                            fallbackQueue = orderedQueue,
+                                            currentQueueIndex = qIdx
+                                        )
+                                        launched = true
+                                        break
+                                    }
+
+                                    val (resolvedUrl, _) = debridEngine.resolveStreamUrlOnDemand(candidate, vault)
+                                    if (!resolvedUrl.isNullOrBlank()) {
+                                        resolvingStreamMsg = null
+                                        musicController?.pause()
+                                        activeSession = ActivePlaybackSession(
+                                            streamUrl = resolvedUrl,
+                                            title = "${selectedItem!!.title} • ${candidate.badge}",
+                                            imdbId = selectedItem!!.imdbId,
+                                            mediaType = selectedItem!!.type,
+                                            headers = candidate.headers,
+                                            isKnownTurkishDub = candidate.isTurkishDub,
+                                            fallbackQueue = orderedQueue,
+                                            currentQueueIndex = qIdx
+                                        )
+                                        launched = true
+                                        break
+                                    }
+                                }
+                                if (!launched) {
+                                    resolvingStreamMsg = "⚠ Denenen kaynaklar şu an yanıt vermedi, başka sekme deneyin."
                                 }
                             }
                         },

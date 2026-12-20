@@ -13,6 +13,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -47,16 +48,33 @@ class FreeJsonSourceEngine {
     )
 
     private val defaultEmbeds = listOf(
+        EmbedTemplate("MultiEmbed SuperStream HD", "https://multiembed.mov/?video_id={imdb}", "https://multiembed.mov/?video_id={imdb}&s={s}&e={e}", "https://multiembed.mov/"),
         EmbedTemplate("VidLink Pro 1080p", "https://vidlink.pro/movie/{tmdb}", "https://vidlink.pro/tv/{tmdb}/{s}/{e}", "https://vidlink.pro/"),
-        EmbedTemplate("VidSrc ICU HD", "https://vidsrc.icu/embed/movie/{imdb}", "https://vidsrc.icu/embed/tv/{imdb}/{s}/{e}", "https://vidsrc.icu/"),
-        EmbedTemplate("VidSrc CC HD", "https://vidsrc.cc/v2/embed/movie/{imdb}", "https://vidsrc.cc/v2/embed/tv/{imdb}/{s}/{e}", "https://vidsrc.cc/"),
-        EmbedTemplate("AutoEmbed Global", "https://player.autoembed.cc/embed/movie/{imdb}", "https://player.autoembed.cc/embed/tv/{imdb}/{s}/{e}", "https://player.autoembed.cc/")
+        EmbedTemplate("AutoEmbed Multi-Server HD", "https://player.autoembed.cc/embed/movie/{imdb}", "https://player.autoembed.cc/embed/tv/{imdb}/{s}/{e}", "https://player.autoembed.cc/"),
+        EmbedTemplate("2Embed Global Cinema", "https://www.2embed.cc/embed/{imdb}", "https://www.2embed.cc/embedtv/{imdb}&s={s}&e={e}", "https://www.2embed.cc/"),
+        EmbedTemplate("VidSrc ICU 1080p", "https://vidsrc.icu/embed/movie/{imdb}", "https://vidsrc.icu/embed/tv/{imdb}/{s}/{e}", "https://vidsrc.icu/"),
+        EmbedTemplate("VidSrc CC HLS", "https://vidsrc.cc/v2/embed/movie/{imdb}", "https://vidsrc.cc/v2/embed/tv/{imdb}/{s}/{e}", "https://vidsrc.cc/")
     )
 
     @Volatile
     private var cachedConfig: RemoteFreeConfig? = null
     @Volatile
     private var lastConfigFetchMs: Long = 0L
+
+    private suspend fun resolveTmdbFromImdb(imdbId: String, type: String): String = withContext(Dispatchers.IO) {
+        if (!imdbId.startsWith("tt")) return@withContext ""
+        runCatching {
+            val url = "https://api.themoviedb.org/3/find/$imdbId?api_key=${BuildConfig.DEFAULT_TMDB_KEY}&external_source=imdb_id"
+            val body = client.newCall(Request.Builder().url(url).build()).execute().use { if (it.isSuccessful) it.body?.string() else null }
+                ?: return@runCatching ""
+            val root = json.parseToJsonElement(body).jsonObject
+            val arrKey = if (type == "series") "tv_results" else "movie_results"
+            val firstId = root[arrKey]?.jsonArray?.firstOrNull()?.jsonObject?.get("id")?.jsonPrimitive?.intOrNull
+                ?: root["movie_results"]?.jsonArray?.firstOrNull()?.jsonObject?.get("id")?.jsonPrimitive?.intOrNull
+                ?: root["tv_results"]?.jsonArray?.firstOrNull()?.jsonObject?.get("id")?.jsonPrimitive?.intOrNull
+            firstId?.toString().orEmpty()
+        }.getOrDefault("")
+    }
 
     private suspend fun loadRemoteConfig(): RemoteFreeConfig = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
@@ -77,7 +95,7 @@ class FreeJsonSourceEngine {
                     name = o["name"]?.jsonPrimitive?.contentOrNull ?: "Ücretsiz HD",
                     movieUrl = mUrl,
                     seriesUrl = sUrl.ifBlank { mUrl },
-                    referer = o["referer"]?.jsonPrimitive?.contentOrNull ?: mUrl.substringBefore("/embed")
+                    referer = o["referer"]?.jsonPrimitive?.contentOrNull ?: "https://google.com/"
                 )
             }?.ifEmpty { defaultEmbeds } ?: defaultEmbeds
 
@@ -102,23 +120,28 @@ class FreeJsonSourceEngine {
         episode: Int,
         onPartialFound: (List<StreamSource>) -> Unit = {}
     ): List<StreamSource> = coroutineScope {
-        val cfg = loadRemoteConfig()
         val cleanImdb = item.imdbId.substringBefore(":").trim()
-        val cleanTmdb = tmdbNumericId.ifBlank {
+        var cleanTmdb = tmdbNumericId.ifBlank {
             when {
                 item.id.startsWith("tmdb:") -> item.id.removePrefix("tmdb:").substringBefore(":").trim()
                 item.imdbId.startsWith("tmdb:") -> item.imdbId.removePrefix("tmdb:").substringBefore(":").trim()
                 else -> ""
             }
         }
+        if (cleanTmdb.isBlank() && cleanImdb.startsWith("tt")) {
+            cleanTmdb = withTimeoutOrNull(1800L) { resolveTmdbFromImdb(cleanImdb, item.type) }.orEmpty()
+        }
+
         val collected = Collections.synchronizedList(mutableListOf<StreamSource>())
 
-        suspend fun publishSnapshot() {
+        suspend fun publishNow() {
             val snap = synchronized(collected) { collected.distinctBy { it.url } }
             if (snap.isNotEmpty()) {
                 withContext(Dispatchers.Main) { onPartialFound(snap) }
             }
         }
+
+        val cfg = loadRemoteConfig()
 
         runCatching {
             cfg.directItems.forEach { el ->
@@ -132,7 +155,7 @@ class FreeJsonSourceEngine {
                             title = "${item.title} • $label",
                             url = streamUrl,
                             badge = "ÜCRETSİZ TR ⚡",
-                            priority = 96,
+                            priority = 40,
                             headers = mapOf("User-Agent" to userAgent),
                             isTurkishDub = label.contains("dublaj", true)
                         )
@@ -140,16 +163,40 @@ class FreeJsonSourceEngine {
                 }
             }
         }
-        publishSnapshot()
 
-        val httpJob = async(Dispatchers.IO) {
-            if (!cleanImdb.startsWith("tt") || cfg.httpAddons.isEmpty()) return@async
+        cfg.embeds.forEachIndexed { idx, tpl ->
+            val rawTpl = if (item.type == "series") tpl.seriesUrl else tpl.movieUrl
+            val needsTmdb = rawTpl.contains("{tmdb}")
+            val needsImdb = rawTpl.contains("{imdb}")
+            if ((needsTmdb && cleanTmdb.isBlank()) || (needsImdb && !cleanImdb.startsWith("tt"))) {
+                return@forEachIndexed
+            }
+            val finalPageUrl = rawTpl
+                .replace("{tmdb}", cleanTmdb)
+                .replace("{imdb}", cleanImdb)
+                .replace("{s}", season.toString())
+                .replace("{e}", episode.toString())
+
+            collected.add(
+                StreamSource(
+                    title = "🌐 ${tpl.name} • Doğrudan Ücretsiz Sinema Sunucusu #${idx + 1}",
+                    url = "embed://$finalPageUrl",
+                    badge = "ÜCRETSİZ HD #${idx + 1}",
+                    priority = 50 + idx,
+                    headers = mapOf("Referer" to tpl.referer, "User-Agent" to userAgent),
+                    isTurkishDub = false
+                )
+            )
+        }
+
+        publishNow()
+
+        if (cleanImdb.startsWith("tt") && cfg.httpAddons.isNotEmpty()) {
             val stremioType = if (item.type == "series") "series" else "movie"
             val queryId = if (stremioType == "series") "$cleanImdb:$season:$episode" else cleanImdb
-
             cfg.httpAddons.map { manifestUrl ->
-                async {
-                    withTimeoutOrNull(5000L) {
+                async(Dispatchers.IO) {
+                    withTimeoutOrNull(4500L) {
                         runCatching {
                             val base = manifestUrl.removeSuffix("/manifest.json").trimEnd('/')
                             val req = Request.Builder().url("$base/stream/$stremioType/$queryId.json").header("User-Agent", userAgent).build()
@@ -164,15 +211,15 @@ class FreeJsonSourceEngine {
                                 StreamSource(
                                     title = "$sName • $sTitle",
                                     url = directUrl,
-                                    badge = "ÜCRETSİZ HD",
-                                    priority = 88,
+                                    badge = "ÜCRETSİZ DIRECT",
+                                    priority = 45,
                                     headers = mapOf("User-Agent" to userAgent),
                                     isTurkishDub = false
                                 )
                             }
                             if (found.isNotEmpty()) {
                                 collected.addAll(found)
-                                publishSnapshot()
+                                publishNow()
                             }
                         }
                     }
@@ -180,33 +227,6 @@ class FreeJsonSourceEngine {
             }.awaitAll()
         }
 
-        val snifferJob = async(Dispatchers.IO) {
-            val targets = cfg.embeds.mapNotNull { tpl ->
-                val rawTpl = if (item.type == "series") tpl.seriesUrl else tpl.movieUrl
-                if (rawTpl.contains("{tmdb}") && cleanTmdb.isBlank()) return@mapNotNull null
-                if (rawTpl.contains("{imdb}") && !cleanImdb.startsWith("tt")) return@mapNotNull null
-
-                val finalUrl = rawTpl
-                    .replace("{tmdb}", cleanTmdb)
-                    .replace("{imdb}", cleanImdb)
-                    .replace("{s}", season.toString())
-                    .replace("{e}", episode.toString())
-
-                EmbedTarget(name = tpl.name, pageUrl = finalUrl, refererOrigin = tpl.referer)
-            }
-
-            if (targets.isNotEmpty()) {
-                val sniffer = WebViewStreamSniffer(context)
-                sniffer.sniffParallel(targets) { hit ->
-                    collected.add(hit)
-                    val snap = synchronized(collected) { collected.distinctBy { it.url } }
-                    onPartialFound(snap)
-                }
-            }
-        }
-
-        httpJob.await()
-        snifferJob.await()
-        synchronized(collected) { collected.distinctBy { it.url }.sortedByDescending { it.priority } }
+        synchronized(collected) { collected.distinctBy { it.url }.sortedBy { it.priority } }
     }
 }

@@ -338,6 +338,13 @@ fun ModernCinemaPlayer(
     // 2. Yoksa dışarıdan bulunan Stüdyo TR Dublaj sesini (dublaj_kaynaklari) 4K görüntünün üzerine bağlar.
     // 3. Hiçbir stüdyo dublajı yoksa Yapay Zeka Canlı Türkçe Dublajı otomatik devreye sokar!
     LaunchedEffect(streamUrl) {
+        kotlinx.coroutines.delay(14_000L)
+        if (!exoPlayer.isPlaying && exoPlayer.playbackState == androidx.media3.common.Player.STATE_BUFFERING && exoPlayer.currentPosition <= 0L) {
+            onStreamFailed("Kaynak 14 sn içinde başlamadı, sıradakine geçiliyor")
+        }
+    }
+
+    LaunchedEffect(streamUrl) {
         autoDubEvaluated = true
         activeStudioHitId = null
         liveDubEnabled = false
