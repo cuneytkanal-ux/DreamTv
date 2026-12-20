@@ -9,6 +9,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -23,8 +24,9 @@ class FreeJsonSourceEngine {
     private val externalTrDubFinder = ExternalTurkishDubFinder()
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(14, TimeUnit.SECONDS)
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(5, TimeUnit.SECONDS)
+        .callTimeout(6, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
@@ -364,7 +366,10 @@ class FreeJsonSourceEngine {
             }
         }
 
-        val allFree = trDubApiJob.await() + scraperJobs.awaitAll().flatten() + freeHttpAddonsJob.await()
+        val trHits = withTimeoutOrNull(5000L) { trDubApiJob.await() } ?: emptyList()
+        val httpHits = withTimeoutOrNull(5500L) { freeHttpAddonsJob.await() } ?: emptyList()
+        val webHits = scraperJobs.map { job -> withTimeoutOrNull(6500L) { job.await() } ?: emptyList() }.flatten()
+        val allFree = trHits + httpHits + webHits
         allFree.distinctBy { it.url }.sortedByDescending { it.priority }
     }
 }

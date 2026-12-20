@@ -9,6 +9,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 import okhttp3.FormBody
 import okhttp3.MultipartBody
@@ -36,6 +37,14 @@ class DualDebridAddonEngine {
             } else req
             chain.proceed(updated)
         }
+        .build()
+
+    private val fastStreamClient = OkHttpClient.Builder()
+        .connectTimeout(3500, TimeUnit.MILLISECONDS)
+        .readTimeout(4500, TimeUnit.MILLISECONDS)
+        .callTimeout(5000, TimeUnit.MILLISECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
         .build()
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -343,10 +352,6 @@ class DualDebridAddonEngine {
         val queryId = if (type == "series" && !imdbId.contains(":")) "$imdbId:$season:$episode" else imdbId
         val collected = mutableListOf<StreamSource>()
 
-        if (vault.torBoxApiKey.isNotBlank()) {
-            collected.addAll(searchPersonalTorBoxCloud(vault.torBoxApiKey, itemTitle))
-        }
-
         data class RawCandidate(
             val name: String,
             val desc: String,
@@ -363,17 +368,27 @@ class DualDebridAddonEngine {
             .ifEmpty { listOf("https://torrentio.strem.fun/manifest.json") }
 
         coroutineScope {
+            val personalCloudJob = async {
+                if (vault.torBoxApiKey.isNotBlank()) {
+                    withTimeoutOrNull(3500L) {
+                        runCatching { searchPersonalTorBoxCloud(vault.torBoxApiKey, itemTitle) }.getOrDefault(emptyList())
+                    } ?: emptyList()
+                } else emptyList()
+            }
+
             val addonJobs = effectiveAddons.map { manifestUrl ->
                 async {
-                    runCatching {
-                        val cleanManifest = manifestUrl.replaceFirst(Regex("^(stremio|nuvio)://", RegexOption.IGNORE_CASE), "https://")
-                        val base = if (cleanManifest.contains("/manifest.json")) cleanManifest.substringBefore("/manifest.json").trimEnd('/') else cleanManifest.trimEnd('/')
-                        val queryPart = if (cleanManifest.contains("manifest.json")) cleanManifest.substringAfter("manifest.json", "") else ""
-                        val encodedId = URLEncoder.encode(queryId, "UTF-8").replace("%3A", ":")
-                        val streamUrl = "$base/stream/$type/$encodedId.json$queryPart"
-                        val body = client.newCall(Request.Builder().url(streamUrl).build()).execute().use {
-                            if (it.isSuccessful) it.body?.string() else null
-                        } ?: return@runCatching emptyList<RawCandidate>()
+                    withTimeoutOrNull(4800L) {
+                        runCatching {
+                            val cleanManifest = manifestUrl.replaceFirst(Regex("^(stremio|nuvio)://", RegexOption.IGNORE_CASE), "https://")
+                            val base = if (cleanManifest.contains("/manifest.json")) cleanManifest.substringBefore("/manifest.json").trimEnd('/') else cleanManifest.trimEnd('/')
+                            val queryPart = if (cleanManifest.contains("manifest.json")) cleanManifest.substringAfter("manifest.json", "") else ""
+                            val encodedId = URLEncoder.encode(queryId, "UTF-8").replace("%3A", ":")
+                            val streamUrl = "$base/stream/$type/$encodedId.json$queryPart"
+                            val req = Request.Builder().url(streamUrl).header("User-Agent", BROWSER_UA).build()
+                            val body = fastStreamClient.newCall(req).execute().use {
+                                if (it.isSuccessful) it.body?.string() else null
+                            } ?: return@runCatching emptyList<RawCandidate>()
 
                         val arr = json.parseToJsonElement(body).jsonObject["streams"]?.jsonArray ?: return@runCatching emptyList()
                         arr.take(20).map { el ->
@@ -395,9 +410,11 @@ class DualDebridAddonEngine {
 
                             RawCandidate(name, title, direct, hash, fileIdx, customHeaders)
                         }
-                    }.getOrDefault(emptyList())
+                        }.getOrDefault(emptyList())
+                    } ?: emptyList()
                 }
             }
+            collected.addAll(personalCloudJob.await())
             addonJobs.forEach { collectedCandidates -> candidates.addAll(collectedCandidates.await()) }
         }
 
@@ -446,7 +463,9 @@ class DualDebridAddonEngine {
         val hashCandidates = candidates.filter { it.infoHash.isNotEmpty() }.distinctBy { "${it.infoHash}:${it.fileIdx}" }.take(12)
         val hashes = hashCandidates.map { it.infoHash }.distinct()
         val torboxCachedSet = if (vault.torBoxApiKey.isNotBlank() && hashes.isNotEmpty()) {
-            checkTorBoxCachedHashes(vault.torBoxApiKey, hashes)
+            withTimeoutOrNull(3500L) {
+                runCatching { checkTorBoxCachedHashes(vault.torBoxApiKey, hashes) }.getOrDefault(emptySet())
+            } ?: emptySet()
         } else emptySet()
 
         val torboxPriority = if (vault.debridPriority == "TORBOX_FIRST") 10 else 18

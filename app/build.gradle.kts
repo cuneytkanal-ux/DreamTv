@@ -12,8 +12,8 @@ android {
         applicationId = "com.dreamtv.cinema"
         minSdk = 24
         targetSdk = 34
-        versionCode = 24
-        versionName = "2.0.4-CinemaPro"
+        versionCode = 25
+        versionName = "2.0.5-CinemaPro"
         buildConfigField("String", "DEFAULT_TMDB_KEY", "\"4ef0d7355d9ffb5151e987764708ce96\"")
         buildConfigField("String", "KAYNAKLAR_JSON_URL", "\"https://raw.githubusercontent.com/cuneytkanal-ux/DreamTv/main/kaynaklar.json\"")
     }

@@ -342,18 +342,52 @@ fun SuprimeNovaTvRoot(
 
             val cleanKey = updatedItem.title.take(6)
             val matchingLan = lanVideos.filter { it.title.contains(cleanKey, ignoreCase = true) }
-            val freeWebStreams = freeJsonEngine.searchFreeStreams(updatedItem, origTitle, season, episode)
-            val cloudStreams = if (resolvedImdb.isNotBlank()) {
-                debridEngine.fetchAllStreams(
-                    vault = vault,
-                    type = updatedItem.type,
-                    imdbId = resolvedImdb,
-                    itemTitle = updatedItem.title,
-                    season = season,
-                    episode = episode
-                )
-            } else emptyList()
-            itemStreams = matchingLan + freeWebStreams + cloudStreams
+            if (matchingLan.isNotEmpty()) {
+                itemStreams = matchingLan
+                loadingStreams = false
+            }
+
+            val synchronizedStreams = java.util.Collections.synchronizedList(mutableListOf<StreamSource>())
+            synchronizedStreams.addAll(matchingLan)
+
+            fun publishProgress() {
+                val snap = synchronized(synchronizedStreams) {
+                    synchronizedStreams.distinctBy { it.url }
+                }
+                if (snap.isNotEmpty()) {
+                    itemStreams = snap
+                    loadingStreams = false
+                }
+            }
+
+            kotlinx.coroutines.coroutineScope {
+                val cloudJob = launch {
+                    if (resolvedImdb.isNotBlank()) {
+                        val cloud = debridEngine.fetchAllStreams(
+                            vault = vault,
+                            type = updatedItem.type,
+                            imdbId = resolvedImdb,
+                            itemTitle = updatedItem.title,
+                            season = season,
+                            episode = episode
+                        )
+                        if (cloud.isNotEmpty()) {
+                            synchronizedStreams.addAll(cloud)
+                            publishProgress()
+                        }
+                    }
+                }
+                val freeJob = launch {
+                    val freeWeb = freeJsonEngine.searchFreeStreams(updatedItem, origTitle, season, episode)
+                    if (freeWeb.isNotEmpty()) {
+                        synchronizedStreams.addAll(0, freeWeb)
+                        publishProgress()
+                    }
+                }
+                cloudJob.join()
+                freeJob.join()
+            }
+            itemStreams = synchronized(synchronizedStreams) { synchronizedStreams.distinctBy { it.url } }
             loadingStreams = false
         }
     }
