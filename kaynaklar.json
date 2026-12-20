@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "providers": [
+    {
+      "name": "Kaynak 1 (TR)",
+      "baseUrl": "https://example-tr-source-1.com",
+      "searchPath": "/?s={query}",
+      "enabled": false
+    },
+    {
+      "name": "Kaynak 2 (TR)",
+      "baseUrl": "https://example-tr-source-2.com",
+      "searchPath": "/arama/{query}",
+      "enabled": false
+    }
+  ]
+}

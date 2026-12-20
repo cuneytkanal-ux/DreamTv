@@ -12,8 +12,8 @@ android {
         applicationId = "com.dreamtv.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
 
         buildConfigField("String", "TMDB_API_KEY", "\"29c107bdd8b57247f6c9cfdc28715f10\"")
         buildConfigField("String", "TVDB_API_KEY", "\"d1d845a7-e6b9-413d-9c0a-b0abbf2da9e0\"")
